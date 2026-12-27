@@ -5,7 +5,8 @@ import { useState, type ReactNode } from "react";
 import { useT } from "@/lib/i18n";
 import { num } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Settings2, X } from "lucide-react";
+import { Swap } from "@/components/motion";
+import { Settings2, X } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -161,7 +162,7 @@ export function Paged<T>({ rows, initial, resetKey, children }: { rows: T[]; ini
   const { rows: page, pager } = usePager(rows, initial, resetKey ?? rows.length);
   return (
     <>
-      {children(page)}
+      <Swap on={pager.page}>{children(page)}</Swap>
       <TablePager pager={pager} />
     </>
   );
@@ -187,7 +188,7 @@ export function TablePager({ pager, className }: { pager: Pager; className?: str
           <SelectTrigger
             size="sm"
             aria-label={t("table.rows")}
-            className="h-7 w-auto gap-1 rounded-md border-transparent bg-table-head px-2 text-xs font-medium text-foreground shadow-none dark:bg-table-head"
+            className="h-8 w-auto gap-1 rounded-[10px] border-transparent bg-table-head px-2 text-xs font-medium text-foreground shadow-none dark:bg-table-head"
           >
             <SelectValue />
           </SelectTrigger>
@@ -210,7 +211,7 @@ export function TablePager({ pager, className }: { pager: Pager; className?: str
                 aria-current={p === page ? "page" : undefined}
                 aria-label={t("table.page", { n: p, of: pages })}
                 className={cn(
-                  "grid size-8 place-items-center rounded-md text-xs font-medium tabular transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  "grid size-9 place-items-center rounded-[12px] text-xs font-medium tabular transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                   p === page ? "bg-primary text-primary-foreground" : "bg-table-head text-foreground hover:bg-muted-foreground/15",
                 )}
               >

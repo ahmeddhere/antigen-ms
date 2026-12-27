@@ -4,7 +4,7 @@
 // rpc_request_edit, rpc_txn_delete, rpc_request_delete in 20261212000017_manager_full_access.sql)
 // and corrects the stock itself; these forms only collect the new values.
 import { useState, type ReactNode } from "react";
-import { Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Loader2, Pencil, Plus, Search, Trash2, X } from "@/components/icons";
 import { toast } from "sonner";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { itemDb, locDb } from "@/lib/live";
@@ -12,7 +12,7 @@ import { errText, thrownText } from "@/lib/errors";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
 import {
-  batchById, batches, itemById, items, locById, locations, requests,
+  batchById, batches, itemById, items, locById, locations, needsLot, NO_EXPIRY, NO_LOT, requests,
   type Receipt, type StockRequest, type Transfer,
 } from "@/lib/model";
 import { dateTime, num } from "@/lib/format";
@@ -190,7 +190,7 @@ export function EditTransferDialog({ tr, onClose }: { tr: Transfer; onClose: () 
               </Select>
               <Select value={l.batchId} onValueChange={(v) => upd(i, { batchId: v })} disabled={!l.itemId}>
                 <SelectTrigger className="w-full min-w-0 font-mono text-xs" aria-label={t("col.lot")}><SelectValue placeholder={t("col.lot")} /></SelectTrigger>
-                <SelectContent>{lots.map((b) => <SelectItem key={b.id} value={b.id} className="font-mono text-xs">{b.lot} · {b.expiry}</SelectItem>)}</SelectContent>
+                <SelectContent>{lots.map((b) => <SelectItem key={b.id} value={b.id} className="font-mono text-xs">{b.lot === NO_LOT ? t("lot.none") : `${b.lot} · ${b.expiry}`}</SelectItem>)}</SelectContent>
               </Select>
               <VialsInput value={l.vials} onChange={(v) => upd(i, { vials: v })} label={`${itemById(l.itemId).name} ${t("col.vials")}`} />
               <RemoveBtn disabled={lines.length < 2} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} />
@@ -210,17 +210,24 @@ export function EditTransferDialog({ tr, onClose }: { tr: Transfer; onClose: () 
 }
 
 /* ---------------- receipt ---------------- */
-type RcLine = { itemId: string; lot: string; expiry: string; vials: number };
+/** hadLot: the line was received with a real lot, so an accessory keeps it */
+type RcLine = { itemId: string; lot: string; expiry: string; vials: number; hadLot?: boolean };
+const noLot = (l: RcLine) => !needsLot(l.itemId) && !l.hadLot;
 
 export function EditReceiptDialog({ r, onClose }: { r: Receipt; onClose: () => void }) {
   const { t } = useT();
   const { busy, run } = useManageRpc();
   const [source, setSource] = useState(r.source);
   const [lines, setLines] = useState<RcLine[]>(
-    r.lines.map((l) => ({ itemId: l.itemId, lot: batchById(l.batchId).lot, expiry: batchById(l.batchId).expiry, vials: l.vials })),
+    r.lines.map((l) => {
+      const b = batchById(l.batchId);
+      const hadLot = b.lot !== NO_LOT;
+      return { itemId: l.itemId, lot: hadLot ? b.lot : "", expiry: hadLot ? b.expiry : "", vials: l.vials, hadLot };
+    }),
   );
   const upd = (i: number, patch: Partial<RcLine>) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const lineBad = (l: RcLine) => {
+    if (noLot(l)) return l.vials <= 0;
     if (!l.itemId || !l.lot.trim() || !l.expiry || l.vials <= 0) return true;
     const known = batches.find((b) => b.itemId === l.itemId && b.lot === l.lot.trim());
     return !!known && known.expiry !== l.expiry;
@@ -233,7 +240,7 @@ export function EditReceiptDialog({ r, onClose }: { r: Receipt; onClose: () => v
       () => ({
         p_txn: Number(r.id),
         p_source: source.trim(),
-        p_lines: lines.map((l) => ({ item_id: itemDb(l.itemId), lot: l.lot.trim(), expiry: l.expiry, vials: l.vials })),
+        p_lines: lines.map((l) => ({ item_id: itemDb(l.itemId), lot: noLot(l) ? NO_LOT : l.lot.trim(), expiry: noLot(l) ? NO_EXPIRY : l.expiry, vials: l.vials })),
       }),
       t("mg.saved", { ref: r.ref }),
     );
@@ -249,12 +256,12 @@ export function EditReceiptDialog({ r, onClose }: { r: Receipt; onClose: () => v
       <ul className="grid gap-2">
         {lines.map((l, i) => (
           <li key={i} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_150px_96px_36px] items-center gap-2">
-            <Select value={l.itemId} onValueChange={(v) => upd(i, { itemId: v })}>
+            <Select value={l.itemId} onValueChange={(v) => upd(i, { itemId: v, hadLot: false })}>
               <SelectTrigger className="w-full min-w-0" aria-label={t("col.item")}><SelectValue placeholder={t("pick.item")} /></SelectTrigger>
               <SelectContent>{items.map((it) => <SelectItem key={it.id} value={it.id}>{it.name}</SelectItem>)}</SelectContent>
             </Select>
-            <Input value={l.lot} maxLength={40} onChange={(e) => upd(i, { lot: e.target.value.toUpperCase() })} aria-label={t("col.lot")} className="h-9 font-mono text-xs" />
-            <Input type="date" value={l.expiry} onChange={(e) => upd(i, { expiry: e.target.value })} aria-label={t("col.expiry")} className="h-9" />
+            <Input disabled={noLot(l)} placeholder={noLot(l) ? t("lot.notNeeded") : undefined} value={noLot(l) ? "" : l.lot} maxLength={40} onChange={(e) => upd(i, { lot: e.target.value.toUpperCase() })} aria-label={t("col.lot")} className="h-9 font-mono text-xs" />
+            <Input disabled={noLot(l)} type="date" value={noLot(l) ? "" : l.expiry} onChange={(e) => upd(i, { expiry: e.target.value })} aria-label={t("col.expiry")} className="h-9" />
             <VialsInput value={l.vials} onChange={(v) => upd(i, { vials: v })} label={`${itemById(l.itemId).name} ${t("col.vials")}`} />
             <RemoveBtn disabled={lines.length < 2} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} />
           </li>

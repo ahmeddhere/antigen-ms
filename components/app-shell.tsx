@@ -1,15 +1,15 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import {
-  ChevronLeft, ChevronRight, Languages, LogOut, Monitor, Moon, Sun,
-} from "lucide-react";
+  ChevronLeft, Languages, LogOut, Monitor, Moon, Sun,
+} from "@/components/icons";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
 import { navFor, type NavItem } from "@/lib/nav";
-import { incomingFor, requestsToApprove } from "@/lib/data";
+import { requestsToApprove } from "@/lib/data";
 import { locById, roleLabel } from "@/lib/model";
 import { cn } from "@/lib/utils";
 import {
@@ -29,7 +29,7 @@ export function Mark({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        "grid place-items-center rounded-[10px] bg-sidebar-primary text-sidebar-primary-foreground shadow-xs ring-1 ring-black/5 ring-inset",
+        "peach grid shrink-0 place-items-center rounded-[11px]",
         className,
       )}
       aria-hidden
@@ -49,7 +49,7 @@ function useNavCounts() {
   const { location } = useSession();
   if (!location) return {} as Record<string, number>;
   return {
-    "/transfers": incomingFor(location.id).length + requestsToApprove(location.id).length,
+    "/transfers": requestsToApprove(location.id).length,
   } as Record<string, number>;
 }
 
@@ -65,7 +65,7 @@ function PlaceSwitcher() {
           <Mark className="size-8" />
           <div className="grid flex-1 text-left leading-tight">
             <span className="truncate text-[15px] font-bold tracking-tight text-sidebar-accent-foreground">{location.name}</span>
-            <span className="truncate text-xs font-medium text-sidebar-foreground/80">{roleLabel(t, user.role, location)}</span>
+            <span className="truncate text-xs font-medium text-sidebar-foreground">{roleLabel(t, user.role, location)}</span>
           </div>
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -84,15 +84,15 @@ function UserMenu() {
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="rounded-full" aria-label={user.name} title={user.name}>
-          <Avatar className="size-8">
-            <AvatarFallback className="bg-sidebar-primary text-xs font-bold text-sidebar-primary-foreground">{initials(user.name)}</AvatarFallback>
+          <Avatar className="size-10">
+            <AvatarFallback className="peach text-sm font-bold text-sidebar-primary-foreground">{initials(user.name)}</AvatarFallback>
           </Avatar>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-60" side="bottom" align="end" sideOffset={8}>
         <DropdownMenuLabel className="flex items-center gap-2 font-normal">
           <Avatar className="size-8">
-            <AvatarFallback className="bg-sidebar-primary text-xs font-bold text-sidebar-primary-foreground">{initials(user.name)}</AvatarFallback>
+            <AvatarFallback className="peach text-xs font-bold text-sidebar-primary-foreground">{initials(user.name)}</AvatarFallback>
           </Avatar>
           <div className="grid min-w-0 flex-1 leading-tight">
             <span className="truncate text-sm font-semibold text-foreground">{user.name}</span>
@@ -139,13 +139,14 @@ function SignOutButton() {
       <SidebarMenuItem>
         <SidebarMenuButton
           tooltip={t("auth.signOut")}
+          className="gap-2.5 px-1"
           onClick={async () => {
             await signOut();
             // full page load: drops the router cache and the last user's data held in memory
             window.location.replace("/login");
           }}
         >
-          <LogOut />
+          <span className="nav-tile"><LogOut /></span>
           <span>{t("auth.signOut")}</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -165,13 +166,13 @@ function NavGroup({ label, items: list, counts }: { label?: string; items: NavIt
           const Icon = n.icon;
           return (
             <SidebarMenuItem key={n.href}>
-              <SidebarMenuButton asChild isActive={isActive(path, n.href)} tooltip={t(n.key)}>
+              <SidebarMenuButton asChild className="gap-2.5 px-1" isActive={isActive(path, n.href)} tooltip={t(n.key)}>
                 <Link href={n.href} onClick={() => setOpenMobile(false)}>
-                  <Icon />
+                  <span className="nav-tile"><Icon /></span>
                   <span>{t(n.key)}</span>
                 </Link>
               </SidebarMenuButton>
-              {!!counts[n.href] && <SidebarMenuBadge className="top-2.5! right-2 rounded-full bg-brand px-1.5 text-[11px] font-bold text-white tabular dark:text-primary-foreground">{counts[n.href]}</SidebarMenuBadge>}
+              {!!counts[n.href] && <SidebarMenuBadge className="top-2.5! right-2 rounded-full bg-gold px-1.5 text-[11px] font-bold text-gold-foreground! tabular">{counts[n.href]}</SidebarMenuBadge>}
             </SidebarMenuItem>
           );
         })}
@@ -266,6 +267,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { ready, user, location, loadError } = useSession();
   const { t } = useT();
   const path = usePathname();
+  // the first page opens still; pages after it fade in (see .swap-in)
+  const [page, setPage] = useState({ path, moved: false });
+  if (page.path !== path) setPage({ path, moved: true });
 
   // pages outside the role's menu (e.g. /admin for non-administrators) go back to the dashboard;
   // the database refuses their data and actions anyway
@@ -277,35 +281,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [ready, user, allowed]);
 
   if (!ready || !user || !location || !allowed) {
-    return <div className="min-h-dvh" />;
+    // same sky as the loaded page, so opening the app does not flash from white to navy
+    return (
+      <div className="relative isolate min-h-dvh bg-sea">
+        <div className="aurora" aria-hidden />
+      </div>
+    );
   }
 
   const parent = location.parentId ? locById(location.parentId).name : null;
 
   return (
-    <SidebarProvider>
+    <SidebarProvider className="relative isolate bg-sea">
+      <div className="aurora" aria-hidden />
       <AppSidebar />
-      <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-20 mx-auto w-full max-w-[96rem] shrink-0 px-3 pt-3 sm:px-4 lg:px-6">
-          <div className="flex h-16 items-center gap-2 rounded-2xl border bg-card/90 px-3 shadow-card backdrop-blur-lg supports-[backdrop-filter]:bg-card/80 sm:px-4">
+      <SidebarInset className="min-w-0 overflow-clip">
+        <header className="relative z-20 mx-auto w-full max-w-[96rem] shrink-0 px-3 pt-3 sm:px-4 lg:px-6">
+          <div className="flex h-16 items-center gap-2 glass-bar rounded-full pr-3 pl-5 sm:pl-6 [&_[data-slot=button]]:text-white [&_[data-slot=button]]:hover:bg-white/12">
             {/* phones open the menu from here; on larger screens the arrow on the sidebar's edge does it */}
-            <SidebarTrigger className="-ml-1 size-9 text-foreground md:hidden" aria-label={t("menu.open")} title={t("menu.open")}>
+            <SidebarTrigger className="-ml-1 size-9 md:hidden" aria-label={t("menu.open")} title={t("menu.open")}>
               <MenuIcon />
             </SidebarTrigger>
-            <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-5 md:hidden" />
-            <nav aria-label="breadcrumb" className="min-w-0 flex-1">
-              <ol className="flex min-w-0 items-center gap-1.5">
-                {path.startsWith("/admin") && (
-                  <>
-                    <li className="hidden truncate text-sm text-muted-foreground sm:block">{t("nav.adminGroup")}</li>
-                    <li aria-hidden className="hidden text-subtle sm:block">
-                      <ChevronRight className="size-4" />
-                    </li>
-                  </>
-                )}
-                <li aria-current="page" className="truncate text-lg font-semibold tracking-tight">{t(TITLES[path] ?? "nav.dashboard")}</li>
-              </ol>
-            </nav>
+            <Separator orientation="vertical" className="mr-1 bg-white/25 data-[orientation=vertical]:h-5 md:hidden" />
+            <p className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight">{t(TITLES[path] ?? "nav.dashboard")}</p>
             <NotificationBell />
             <ThemeToggle />
             <UserMenu />
@@ -314,14 +312,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto w-full max-w-[96rem] flex-1 px-3 pt-5 pb-10 sm:px-4 lg:px-6">
           {parent && <p className="sr-only">{t("shell.under", { place: parent })}</p>}
           {loadError && (
-            <p role="alert" className="mb-4 rounded-lg border border-destructive/30 bg-destructive-soft/50 px-4 py-3 text-sm">
+            <p role="alert" className="mb-4 rounded-lg border border-destructive/40 bg-card px-4 py-3 text-sm">
               {t("live.loadError")} <span className="font-mono text-xs text-muted-foreground">{loadError}</span>
             </p>
           )}
           {/* Fresh data from Supabase re-renders the screens through the session context (its version);
               they are not remounted, so open tabs, dialogs, filters and typed text survive a reload. */}
-          <div key={path} className="page-in">
-            {children}
+          <div key={path} data-moved={page.moved || undefined}>
+            {/* the light page starts under the page's tabs or buttons; the dashboard places its own, lower down */}
+            {path !== "/" && <div className="shore mt-28" aria-hidden />}
+            {/* the dashboard marks its own parts, so its light page stays put */}
+            <div className={path === "/" ? undefined : "swap-in"}>{children}</div>
           </div>
         </div>
       </SidebarInset>

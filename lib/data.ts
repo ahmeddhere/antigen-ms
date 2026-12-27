@@ -1,7 +1,7 @@
 // Data layer. Screens read only from here, so swapping mock data for Supabase
 // (views + RPC) later does not touch any screen.
 import {
-  balances, batchById, batches, childrenOf, daysUntil, descendantsOf, discrepancies, facilitiesMissingUsage,
+  balances, batchById, childrenOf, daysUntil, descendantsOf, discrepancies, facilitiesMissingUsage,
   itemById, items, locById, requests, transfers, type Location,
 } from "./model";
 
@@ -34,16 +34,8 @@ export function totalsByItem(storeIds: string[]) {
   return items.map((it) => ({ item: it, doses: map.get(it.id) ?? 0 }));
 }
 
-export function nearestExpiry(storeIds: string[], itemId: string) {
-  const ids = batches.filter((b) => b.itemId === itemId).map((b) => b.id);
-  const live = balances.filter((b) => storeIds.includes(b.storeId) && ids.includes(b.batchId) && b.doses > 0);
-  return live.map((b) => batchById(b.batchId).expiry).sort()[0];
-}
-
-export const incomingFor = (locId: string) => transfers.filter((t) => t.toId === locId && t.status === "DISPATCHED");
 export const transfersInScope = (scope: string[]) =>
   transfers.filter((t) => scope.includes(t.fromId) || scope.includes(t.toId));
-export const inTransit = (scope: string[]) => transfersInScope(scope).filter((t) => t.status === "DISPATCHED");
 
 export const requestsToApprove = (locId: string) =>
   requests.filter((r) => r.toId === locId && r.status === "PENDING");
@@ -59,7 +51,7 @@ export function sendTargets(loc: Location) {
 
 export type Alert = {
   tone: "red" | "amber" | "cold";
-  kind: "stockout" | "expiry" | "discrepancy" | "missing" | "transit" | "request";
+  kind: "stockout" | "expiry" | "discrepancy" | "missing" | "request";
   title: string;
   vars?: Record<string, string | number>;
   href: string;

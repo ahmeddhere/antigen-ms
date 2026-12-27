@@ -28,6 +28,10 @@ export function dateTime(iso: string) {
     : iso;
   return `${date(local)}, ${local.slice(11, 16)}`;
 }
+const longMonths = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const monthShort = (period: string) => months[Number(period.slice(5, 7)) - 1];
+/** "2026-12" → "December 2026" */
+export const monthLong = (period: string) => `${longMonths[Number(period.slice(5, 7)) - 1]} ${period.slice(0, 4)}`;
 export function monthLabel(period: string) {
   const [y, m] = period.split("-").map(Number);
   return `${months[m - 1]} ${y}`;

@@ -1,5 +1,5 @@
 "use client";
-import { daysUntil } from "@/lib/model";
+import { NO_EXPIRY, daysUntil } from "@/lib/model";
 import { date } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ export function vvmStage(days: number) {
 export function VVM({ expiry, showText = true, className }: { expiry: string; showText?: boolean; className?: string }) {
   const { t } = useT();
   const days = daysUntil(expiry);
+  if (expiry === NO_EXPIRY) return <span className={cn("text-sm text-muted-foreground", className)}>—</span>;
   const stage = vvmStage(days);
   const dot =
     stage === 4 ? "var(--destructive)" : stage === 3 ? "var(--warning)" : stage === 2 ? "color-mix(in oklch, var(--success) 55%, var(--warning))" : "var(--success)";

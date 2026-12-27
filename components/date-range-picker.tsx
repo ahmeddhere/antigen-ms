@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays } from "@/components/icons";
 import type { DateRange as DayRange } from "react-day-picker";
 import { useT } from "@/lib/i18n";
 import { TODAY } from "@/lib/model";

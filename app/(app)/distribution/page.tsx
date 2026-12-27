@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { DistributionScreen } from "@/components/screen-transfers";
+import { DistributionScreen } from "@/components/screen-distribution";
 
 // Renders only after the browser Supabase session loads (see AppShell),
 // so it cannot be checked for instant navigation at prerender.

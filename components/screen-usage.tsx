@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CalendarClock, Check, CheckCircle2, ClipboardList, CloudOff, Loader2, Lock, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, CheckCircle2, ClipboardList, CloudOff, Loader2, Lock, Pencil, Plus, Save, Trash2 } from "@/components/icons";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { itemDb, locDb } from "@/lib/live";
 import { errText, thrownText } from "@/lib/errors";
@@ -289,7 +289,7 @@ function DayGrid({ days, entered, value, onChange }: { days: string[]; entered: 
   );
 }
 
-// What follows the picked vaccines: each one's diluent and its supply rules (admin). They get their own
+// What follows the picked vaccines: each one's diluent and its accessory rules (admin). They get their own
 // lines, filled in from the vaccine numbers and changeable; they are never picked by hand next to them.
 const followIds = (picked: string[]) => [
   ...followTotals(picked.filter((id) => id && itemById(id).type === "ANTIGEN").map((id) => ({ antigenId: id, vials: 1 }))).keys(),
@@ -397,7 +397,7 @@ function UsageForm({
   const calc = useMemo(
     () => {
       // Vaccines and other items are entered by hand. What follows the vaccines (diluent: one pack per
-      // vial opened; supplies: the admin rule per dose given or per vial opened) is filled in, and the
+      // vial opened; accessories: the admin rule per dose given or per vial opened) is filled in, and the
       // user can change any of it. Waste on those lines stays by hand.
       const opened = (it: Item, r: Row) => (it.type === "ANTIGEN" ? Math.ceil((r.good + r.openVial) / it.packSize) : 0);
       const main = picked.filter(Boolean).map(itemById);
@@ -685,7 +685,7 @@ function UsageForm({
 
               <DialogFooter>
                 <Button variant="outline" onClick={close}>{t("action.cancel")}</Button>
-                <Button disabled={!canSubmit} onClick={() => setStep("confirm")}>{t("use.next")}</Button>
+                <Button key="next" disabled={!canSubmit} onClick={() => setStep("confirm")}>{t("use.next")}</Button>
               </DialogFooter>
             </>
           ) : (
@@ -706,7 +706,7 @@ function UsageForm({
               </ul>
               <DialogFooter>
                 <Button variant="outline" disabled={busy} onClick={() => setStep("form")}>{t("use.back")}</Button>
-                <Button disabled={busy} onClick={submit}>
+                <Button key="submit" disabled={busy} onClick={submit}>
                   {busy && <Loader2 className="animate-spin" />}
                   {saved ? t("use.saveEdit") : late ? t("use.submitLate") : t("use.submit")}
                 </Button>
@@ -729,7 +729,7 @@ function UsageNumbers({ c, onChange }: { c: { it: Item; r: Row }; onChange: (k: 
     <div className="col-span-2 grid grid-cols-5 gap-2 md:col-span-5">
       <NumField label={t("use.good")} value={c.r.good} strong onChange={(v) => onChange("good", v)} />
       {WASTE.map((k) =>
-        // only an antigen vial is opened; diluents and supplies have no opened-vial waste
+        // only an antigen vial is opened; diluents and accessories have no opened-vial waste
         k === "openVial" && c.it.type !== "ANTIGEN" ? (
           <NoField key={k} label={t(`use.w.${k}`)} />
         ) : (

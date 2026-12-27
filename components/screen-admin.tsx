@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import {
   AlertTriangle, Check, CheckCircle2, ChevronRight, Download, Eye, EyeOff, KeyRound, Loader2, Lock, LockOpen, Pencil, Plus, Search,
   ShieldAlert, Trash2,
-} from "lucide-react";
+} from "@/components/icons";
 import { toast } from "sonner";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
@@ -14,7 +14,7 @@ import { itemDb, locDb } from "@/lib/live";
 import { errText, thrownText } from "@/lib/errors";
 import {
   regionId, TODAY, audit, batches, childrenOf, itemById, items, locById,
-  locations, periods, placeKind, roleLabel, rules, transfers, users, type Item, type ItemType, type Location, type SupplyRule, type User,
+  locations, periods, placeKind, roleLabel, rules, users, type Item, type ItemType, type Location, type SupplyRule, type User, NO_LOT,
 } from "@/lib/model";
 import { date, dateTime, monthLabel } from "@/lib/format";
 import { cn, csvCell } from "@/lib/utils";
@@ -49,19 +49,37 @@ function useRpc() {
   const { t } = useT();
   const { reload } = useSession();
   const [busy, setBusy] = useState(false);
-  async function run(name: string, args: Record<string, unknown> | (() => Record<string, unknown>), ok: string) {
+  /** after: more calls to the same function once the first is saved, given what it returned; the first failure stops them */
+  async function run(
+    name: string,
+    args: Record<string, unknown> | (() => Record<string, unknown>),
+    ok: string,
+    after?: (data: unknown) => Record<string, unknown>[],
+  ) {
     setBusy(true);
     let error: Parameters<typeof errText>[1];
+    let started = false;
     try {
-      ({ error } = await supabaseBrowser().rpc(name, typeof args === "function" ? args() : args));
+      const first = await supabaseBrowser().rpc(name, typeof args === "function" ? args() : args);
+      error = first.error;
+      if (!error && after) {
+        started = true;
+        for (const next of after(first.data)) {
+          ({ error } = await supabaseBrowser().rpc(name, next));
+          if (error) break;
+        }
+      }
     } catch (e) {
       setBusy(false);
       toast.error(thrownText(t, e));
+      if (started) await reload();
       return false;
     }
     setBusy(false);
     if (error) {
       toast.error(errText(t, error));
+      // part of it was saved: show what is there now
+      if (started) await reload();
       return false;
     }
     toast.success(ok);
@@ -179,7 +197,7 @@ export function LocationsScreen() {
             {page.map(({ loc, depth }) => {
               const kids = flat ? [] : childrenOf(loc.id);
               return (
-                <TableRow key={loc.id} className={cn(!loc.active && "text-muted-foreground")}>
+                <TableRow key={loc.id} className={cn(!loc.active && "text-muted-foreground", depth > 1 && "row-in")}>
                   <TableCell>
                     <div className="flex items-center gap-1.5" style={{ paddingLeft: depth * 20 }}>
                       {kids.length ? (
@@ -187,7 +205,7 @@ export function LocationsScreen() {
                           <ChevronRight className={cn("transition-transform duration-150", open[loc.id] && "rotate-90")} />
                         </Button>
                       ) : (
-                        <span className="w-6" />
+                        <span className="w-6 shrink-0" />
                       )}
                       <span className={cn(depth < 2 && "font-medium")}>{loc.name}</span>
                       {needle && loc.parentId && <span className="truncate text-xs text-muted-foreground">{locById(loc.parentId).name}</span>}
@@ -360,7 +378,9 @@ export function ItemsScreen() {
   const [q, setQ] = useState("");
   const { filters, setFilters, pass } = useFilters();
   if (!admin) return <NoAccess />;
-  const parentOf = (it: Item) => (it.parentId ? "child" : "top");
+  // a diluent belongs to one antigen, an accessory can go with several
+  const antigensOf = (it: Item) => (it.parentId ? [it.parentId] : rules.filter((r) => r.itemId === it.id).map((r) => r.antigenId)).map((id) => itemById(id).name);
+  const parentOf = (it: Item) => (antigensOf(it).length ? "child" : "top");
   const list = items.filter((it) => it.name.toLowerCase().includes(q.trim().toLowerCase()) && pass("type", it.type) && pass("parent", parentOf(it)));
   const groups: FilterGroup[] = [
     { id: "type", label: t("filter.type"), options: optionsOf(items, (it) => it.type, (v) => t(`type.${v}`), ["ANTIGEN", "DILUENT", "ACCESSORY"]) },
@@ -399,7 +419,7 @@ export function ItemsScreen() {
                     <span className="font-medium">{it.name}</span>
                   </TableCell>
                   <TableCell><StatusBadge tone={it.type === "ANTIGEN" ? "info" : "neutral"} dot={false}>{t(`type.${it.type}`)}</StatusBadge></TableCell>
-                  <TableCell className="hidden text-muted-foreground md:table-cell">{it.parentId ? itemById(it.parentId).name : "—"}</TableCell>
+                  <TableCell className="hidden max-w-64 whitespace-normal! text-muted-foreground md:table-cell">{antigensOf(it).join(", ") || "—"}</TableCell>
                   <TableCell className="tabular">{it.packSize}</TableCell>
                   <TableCell>
                     <RowActions>
@@ -445,14 +465,36 @@ function ItemDialog({ item, onClose }: { item?: Item; onClose: () => void }) {
   const [packUnit, setPackUnit] = useState(item?.packUnit ?? "");
   const [packSize, setPackSize] = useState(item ? String(item.packSize) : "");
   const lots = item ? batches.filter((b) => b.itemId === item.id) : [];
-  // supplies that go with an antigen (its diluent is linked from the diluent's own dialog)
-  const [supplies, setSupplies] = useState<{ itemId: string; qty: string; per: SupplyRule["per"] }[]>(() =>
+  // accessories that go with an antigen (its diluent is linked from the diluent's own dialog)
+  const [accessories, setAccessories] = useState<LinkRow[]>(() =>
     item ? rules.filter((r) => r.antigenId === item.id).map((r) => ({ itemId: r.itemId, qty: String(r.qty), per: r.per })) : [],
   );
-  const supplyItems = items.filter((i) => i.type === "ACCESSORY");
+  // the same links seen from an accessory: the antigens it goes with
+  const [goesWith, setGoesWith] = useState<LinkRow[]>(() =>
+    item ? rules.filter((r) => r.itemId === item.id).map((r) => ({ itemId: r.antigenId, qty: String(r.qty), per: r.per })) : [],
+  );
+  // set once a new item is saved, so trying again after a failed link updates it instead of adding it twice
+  const [savedId, setSavedId] = useState<number | null>(null);
   const diluents = item ? items.filter((i) => i.type === "DILUENT" && i.parentId === item.id) : [];
-  const setSupply = (i: number, patch: Partial<(typeof supplies)[number]>) => setSupplies((s) => s.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const supplyBad = supplies.some((s) => !s.itemId || !(Number(s.qty) > 0) || Number(s.qty) > 999999);
+  const linksBad = (type === "ANTIGEN" && accessories.some(badLink)) || (type === "ACCESSORY" && goesWith.some(badLink));
+
+  /** links are stored with the antigen: one save for each antigen whose link to this accessory changed */
+  const antigenSaves = (accessoryId: number) => {
+    const key = String(accessoryId);
+    const want = new Map((type === "ACCESSORY" ? goesWith : []).map((g) => [g.itemId, g]));
+    return items.filter((x) => x.type === "ANTIGEN" && x.id !== key).flatMap((x) => {
+      const mine = rules.filter((r) => r.antigenId === x.id);
+      const had = mine.find((r) => r.itemId === key);
+      const now = want.get(x.id);
+      if (had ? now && Number(now.qty) === had.qty && now.per === had.per : !now) return [];
+      const rest = mine.filter((r) => r.itemId !== key).map((r) => ({ accessory_id: itemDb(r.itemId), qty: r.qty, per: r.per }));
+      return [{
+        p_id: itemDb(x.id), p_name: x.name, p_type: x.type, p_parent_id: null, p_base_unit: x.baseUnit, p_pack_unit: x.packUnit,
+        p_pack_size: x.packSize, p_is_active: true,
+        p_rules: now ? [...rest, { accessory_id: accessoryId, qty: Number(now.qty), per: now.per }] : rest,
+      }];
+    });
+  };
   const nameErr = name.length > 0 && name.trim().length < 2 ? t("val.nameMin", { n: 2 }) : null;
   const packErr = packSize !== "" && (Number(packSize) < 1 || Number(packSize) > 10000) ? t("val.packSize") : null;
 
@@ -540,46 +582,22 @@ function ItemDialog({ item, onClose }: { item?: Item; onClose: () => void }) {
               {diluents.map((d) => (
                 <p key={d.id} className="rounded-md bg-muted/40 px-3 py-2 text-sm">{t("admin.diluentLinked", { name: d.name })}</p>
               ))}
-              {supplies.length === 0 && diluents.length === 0 && <p className="text-sm text-muted-foreground">{t("admin.noSupplies")}</p>}
-              {supplies.map((s, i) => (
-                <div key={i} className="grid grid-cols-[minmax(0,1fr)_5rem_7.5rem_auto] items-center gap-2">
-                  <Select value={s.itemId} onValueChange={(v) => setSupply(i, { itemId: v })}>
-                    <SelectTrigger className="w-full min-w-0" aria-label={t("admin.pickSupply")}><SelectValue placeholder={t("admin.pickSupply")} /></SelectTrigger>
-                    <SelectContent>
-                      {supplyItems
-                        .filter((x) => x.id === s.itemId || !supplies.some((o) => o.itemId === x.id))
-                        .map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    aria-label={t("admin.qty")}
-                    inputMode="decimal"
-                    value={s.qty}
-                    onChange={(e) => setSupply(i, { qty: e.target.value.replace(/[^0-9.]/g, "") })}
-                    className="tabular"
-                  />
-                  <Select value={s.per} onValueChange={(v) => setSupply(i, { per: v as SupplyRule["per"] })}>
-                    <SelectTrigger className="w-full" aria-label={t("admin.qty")}><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="DOSE">{t("admin.perDose")}</SelectItem>
-                      <SelectItem value="VIAL">{t("admin.perVial")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Button variant="ghost" size="icon-sm" aria-label={t("action.delete")} onClick={() => setSupplies((x) => x.filter((_, j) => j !== i))}>
-                    <Trash2 />
-                  </Button>
-                </div>
-              ))}
-              <Button
-                variant="outline"
-                size="sm"
-                className="justify-self-start"
-                disabled={supplies.length >= supplyItems.length}
-                onClick={() => setSupplies((x) => [...x, { itemId: "", qty: "1", per: "DOSE" }])}
-              >
-                <Plus /> {t("admin.addSupply")}
-              </Button>
-              {supplyBad && <FieldError>{t("val.supplyQty")}</FieldError>}
+              {accessories.length === 0 && diluents.length === 0 && <p className="text-sm text-muted-foreground">{t("admin.noSupplies")}</p>}
+              <LinkRows rows={accessories} onChange={setAccessories} options={items.filter((i) => i.type === "ACCESSORY")} pick={t("admin.pickSupply")} add={t("admin.addSupply")} />
+            </div>
+          </>
+        )}
+
+        {type === "ACCESSORY" && (
+          <>
+            <Separator />
+            <div className="grid gap-2">
+              <div>
+                <p className="text-sm font-medium">{t("admin.goesWith")}</p>
+                <p className="text-xs text-muted-foreground">{t("admin.goesWithSub")}</p>
+              </div>
+              {goesWith.length === 0 && <p className="text-sm text-muted-foreground">{t("admin.goesWithNone")}</p>}
+              <LinkRows rows={goesWith} onChange={setGoesWith} options={items.filter((i) => i.type === "ANTIGEN" && i.id !== item?.id)} pick={t("admin.pickAntigen")} add={t("admin.addAntigen")} />
             </div>
           </>
         )}
@@ -604,12 +622,12 @@ function ItemDialog({ item, onClose }: { item?: Item; onClose: () => void }) {
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("action.cancel")}</Button>
           <Button
-            disabled={busy || name.trim().length < 2 || !type || !baseUnit || !packUnit || Number(packSize) < 1 || !!packErr || (type === "DILUENT" && !parent) || (type === "ANTIGEN" && supplyBad)}
+            disabled={busy || name.trim().length < 2 || !type || !baseUnit || !packUnit || Number(packSize) < 1 || !!packErr || (type === "DILUENT" && !parent) || linksBad}
             onClick={async () => {
               const ok = await run(
                 "rpc_item_save",
                 () => ({
-                  p_id: item ? itemDb(item.id) : null,
+                  p_id: savedId ?? (item ? itemDb(item.id) : null),
                   p_name: name.trim(),
                   p_type: type,
                   p_parent_id: type === "DILUENT" && parent ? itemDb(parent) : null,
@@ -617,9 +635,13 @@ function ItemDialog({ item, onClose }: { item?: Item; onClose: () => void }) {
                   p_pack_unit: packUnit,
                   p_pack_size: Number(packSize),
                   p_is_active: true,
-                  p_rules: type === "ANTIGEN" ? supplies.map((s) => ({ accessory_id: itemDb(s.itemId), qty: Number(s.qty), per: s.per })) : null,
+                  p_rules: type === "ANTIGEN" ? accessories.map((s) => ({ accessory_id: itemDb(s.itemId), qty: Number(s.qty), per: s.per })) : null,
                 }),
                 t("admin.savedName", { name }),
+                (id) => {
+                  setSavedId(Number(id));
+                  return antigenSaves(Number(id));
+                },
               );
               if (ok) onClose();
             }}
@@ -633,6 +655,58 @@ function ItemDialog({ item, onClose }: { item?: Item; onClose: () => void }) {
   );
 }
 
+type LinkRow = { itemId: string; qty: string; per: SupplyRule["per"] };
+const badLink = (r: LinkRow) => !r.itemId || !(Number(r.qty) > 0) || Number(r.qty) > 999999;
+
+/** links between an antigen and its accessories, from either side: the other item, how many, per dose or per vial */
+function LinkRows({ rows, onChange, options, pick, add }: { rows: LinkRow[]; onChange: (rows: LinkRow[]) => void; options: Item[]; pick: string; add: string }) {
+  const { t } = useT();
+  const set = (i: number, patch: Partial<LinkRow>) => onChange(rows.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <>
+      {rows.map((s, i) => (
+        <div key={i} className="grid grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-2 max-sm:not-last:mb-2 sm:grid-cols-[minmax(0,1fr)_5rem_7.5rem_auto]">
+          <Select value={s.itemId} onValueChange={(v) => set(i, { itemId: v })}>
+            <SelectTrigger className="w-full min-w-0 max-sm:col-span-3" aria-label={pick}><SelectValue placeholder={pick} /></SelectTrigger>
+            <SelectContent>
+              {options
+                .filter((x) => x.id === s.itemId || !rows.some((o) => o.itemId === x.id))
+                .map((x) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Input
+            aria-label={t("admin.qty")}
+            inputMode="decimal"
+            value={s.qty}
+            onChange={(e) => set(i, { qty: e.target.value.replace(/[^0-9.]/g, "") })}
+            className="tabular"
+          />
+          <Select value={s.per} onValueChange={(v) => set(i, { per: v as LinkRow["per"] })}>
+            <SelectTrigger className="w-full" aria-label={t("admin.per")}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="DOSE">{t("admin.perDose")}</SelectItem>
+              <SelectItem value="VIAL">{t("admin.perVial")}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button variant="ghost" size="icon-sm" aria-label={t("action.delete")} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+            <Trash2 />
+          </Button>
+        </div>
+      ))}
+      <Button
+        variant="outline"
+        size="sm"
+        className="justify-self-start"
+        disabled={rows.length >= options.length}
+        onClick={() => onChange([...rows, { itemId: "", qty: "1", per: "DOSE" }])}
+      >
+        <Plus /> {add}
+      </Button>
+      {rows.some(badLink) && <FieldError>{t("val.supplyQty")}</FieldError>}
+    </>
+  );
+}
+
 function LotRow({ id, lot, expiry }: { id: string; lot: string; expiry: string }) {
   const { t } = useT();
   const { busy, run } = useRpc();
@@ -642,9 +716,15 @@ function LotRow({ id, lot, expiry }: { id: string; lot: string; expiry: string }
   if (!editing) {
     return (
       <li className="flex items-center gap-2 px-3 py-2 text-sm">
-        <span className="font-mono text-xs">{lot}</span>
-        <span className="flex-1 text-muted-foreground">{date(expiry)}</span>
-        <Button variant="ghost" size="icon-sm" aria-label={t("action.edit")} onClick={() => setEditing(true)}><Pencil /></Button>
+        {lot === NO_LOT ? (
+          <span className="flex-1 text-muted-foreground">{t("lot.none")}</span>
+        ) : (
+          <>
+            <span className="font-mono text-xs">{lot}</span>
+            <span className="flex-1 text-muted-foreground">{date(expiry)}</span>
+            <Button variant="ghost" size="icon-sm" aria-label={t("action.edit")} onClick={() => setEditing(true)}><Pencil /></Button>
+          </>
+        )}
         <Button variant="ghost" size="icon-sm" aria-label={t("action.delete")} disabled={busy} onClick={() => run("rpc_batch_delete", { p_id: Number(id) }, t("admin.deleted", { name: lot }))}>
           <Trash2 />
         </Button>
@@ -1078,14 +1158,12 @@ export function PeriodsScreen() {
   const target = open[0] ?? current;
   const missing = useMissingUsage(target);
   if (!admin) return <NoAccess />;
-  const inTransit = transfers.filter((x) => x.status === "DISPATCHED").length;
   const month = monthLabel(target);
   const checks = [
     {
       ok: missing === 0,
       text: missing === null ? t("close.missingLoading", { month }) : t("close.missing", { n: missing, month }),
     },
-    { ok: inTransit === 0, text: t("close.transit", { n: inTransit }) },
   ];
   return (
     <div>

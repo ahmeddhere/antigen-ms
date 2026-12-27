@@ -1,18 +1,18 @@
 "use client";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ChevronRight, Loader2, PackageSearch, Search, Trash, Truck } from "lucide-react";
+import { ChevronRight, Loader2, PackageSearch, Search, Trash } from "@/components/icons";
 import { toast } from "sonner";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { errText } from "@/lib/errors";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
-import { inTransit, lotsOf, type Lot } from "@/lib/data";
-import { childrenOf, daysUntil, descendantsOf, dosesOf, itemById, items, knownItemId, locById, placeKind, type Location } from "@/lib/model";
+import { lotsOf, type Lot } from "@/lib/data";
+import { childrenOf, daysUntil, descendantsOf, dosesOf, itemById, items, knownItemId, NO_LOT, placeKind, type Location } from "@/lib/model";
 import { date, num } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-import { EmptyState, FieldError, PageHeader, Qty, Stat, StatusBadge, VialDoseInput, type Tone } from "./common";
+import { EmptyState, FieldError, PageHeader, Qty, StatusBadge, VialDoseInput, type Tone } from "./common";
 import { VVM, vvmStage } from "./vvm";
 import { ActionsHead, FilterMenu, Paged, RowAction, RowActions, optionsOf, useFilters, type FilterGroup } from "./data-table";
 
@@ -54,6 +54,7 @@ export default function StockScreen() {
 /** What to do with a lot: FEFO says use the first-expiring good lot of each item first. */
 function lotStatus(l: Lot, all: Lot[]): { tone: Tone; key: string } {
   const days = daysUntil(l.expiry);
+  if (l.lot === NO_LOT) return { tone: "neutral", key: "stock.noExpiry" };
   if (days <= 0) return { tone: "danger", key: "stock.doNotUse" };
   const first = all.find((x) => x.itemId === l.itemId && daysUntil(x.expiry) > 0);
   if (first?.batchId === l.batchId) return { tone: "info", key: "stock.useFirst" };
@@ -79,12 +80,12 @@ function Lots({ storeId }: { storeId: string }) {
   });
   const groups: FilterGroup[] = [
     { id: "type", label: t("filter.type"), options: optionsOf(all, (l) => itemById(l.itemId).type, (v) => t(`type.${v}`), ["ANTIGEN", "DILUENT", "ACCESSORY"]) },
-    { id: "status", label: t("filter.status"), options: optionsOf(all, statusOf, (v) => t(v), ["stock.useFirst", "stock.expiring", "stock.inDate", "stock.doNotUse"]) },
+    { id: "status", label: t("filter.status"), options: optionsOf(all, statusOf, (v) => t(v), ["stock.useFirst", "stock.expiring", "stock.inDate", "stock.noExpiry", "stock.doNotUse"]) },
     { id: "item", label: t("filter.item"), options: optionsOf(all, (l) => l.itemId, (v) => itemById(v).name) },
   ];
 
   return (
-    <Card className="gap-0 py-0 shadow-none">
+    <Card className="gap-0 py-0">
       <div className="flex items-center gap-2 border-b p-4">
         <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
           <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -118,10 +119,10 @@ function Lots({ storeId }: { storeId: string }) {
                 <TableRow key={l.batchId} className={cn(stage === 4 && "bg-destructive-soft/50 hover:bg-destructive-soft/70")}>
                   <TableCell className="font-medium">
                     {itemById(l.itemId).name}
-                    <span className="block font-mono text-xs font-normal text-muted-foreground sm:hidden">{l.lot}</span>
+                    <span className="block font-mono text-xs font-normal text-muted-foreground sm:hidden">{l.lot !== NO_LOT && l.lot}</span>
                     <StatusBadge tone={st.tone} className="mt-1 px-1.5 sm:hidden">{t(st.key)}</StatusBadge>
                   </TableCell>
-                  <TableCell className="hidden font-mono text-xs text-muted-foreground sm:table-cell">{l.lot}</TableCell>
+                  <TableCell className="hidden font-mono text-xs text-muted-foreground sm:table-cell">{l.lot === NO_LOT ? "—" : l.lot}</TableCell>
                   <TableCell><VVM expiry={l.expiry} /></TableCell>
                   <TableCell><Qty itemId={l.itemId} doses={l.doses} /></TableCell>
                   <TableCell className="hidden sm:table-cell">
@@ -130,7 +131,7 @@ function Lots({ storeId }: { storeId: string }) {
                   {canWaste && (
                     <TableCell>
                       <RowActions>
-                        <RowAction label={t("waste.openFor", { item: itemById(l.itemId).name, lot: l.lot })} danger onClick={() => setWaste(l)}><Trash /></RowAction>
+                        <RowAction label={t("waste.openFor", { item: itemById(l.itemId).name, lot: l.lot === NO_LOT ? "" : l.lot })} danger onClick={() => setWaste(l)}><Trash /></RowAction>
                       </RowActions>
                     </TableCell>
                   )}
@@ -179,7 +180,7 @@ function WastageDialog({ lot, onClose }: { lot: Lot; onClose: () => void }) {
         <DialogHeader>
           <DialogTitle>{t("waste.title")}</DialogTitle>
           <DialogDescription>
-            {it.name} · <span className="font-mono">{lot.lot}</span> · {date(lot.expiry)} · {t("waste.available", { n: num(lot.doses) })}
+            {it.name} · {lot.lot !== NO_LOT && <><span className="font-mono">{lot.lot}</span> · {date(lot.expiry)} · </>}{t("waste.available", { n: num(lot.doses) })}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -219,11 +220,6 @@ function WhereIsIt({ root, initialItem }: { root: Location; initialItem: string 
   const [picked, setItemId] = useState(initialItem);
   const itemId = knownItemId(picked);
   const [open, setOpen] = useState<Record<string, boolean>>({ [root.id]: true });
-  const it = itemById(itemId);
-  const allIds = [root.id, ...descendantsOf(root.id).map((l) => l.id)];
-  const transit = inTransit(allIds).flatMap((tr) => tr.lines.filter((l) => l.itemId === itemId).map((l) => ({ tr, l })));
-  const transitDoses = transit.reduce((s, x) => s + x.l.vials * it.packSize, 0);
-  const inStores = dosesOf(allIds, itemId);
   const subtree = (id: string) => [id, ...descendantsOf(id).map((l) => l.id)];
 
   const rows: { loc: Location; depth: number }[] = [];
@@ -234,8 +230,8 @@ function WhereIsIt({ root, initialItem }: { root: Location; initialItem: string 
   walk(root, 0);
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-      <Card className="gap-0 py-0 shadow-none">
+    <div>
+      <Card className="gap-0 py-0">
         <div className="flex flex-wrap items-center gap-3 border-b p-4">
           <Select value={itemId} onValueChange={setItemId}>
             <SelectTrigger className="w-52" aria-label={t("col.item")}><SelectValue /></SelectTrigger>
@@ -259,7 +255,7 @@ function WhereIsIt({ root, initialItem }: { root: Location; initialItem: string 
               const kids = childrenOf(loc.id);
               const total = dosesOf(subtree(loc.id), itemId);
               return (
-                <TableRow key={loc.id} className={cn(!loc.active && "opacity-50")}>
+                <TableRow key={loc.id} className={cn(!loc.active && "opacity-50", depth > 1 && "row-in")}>
                   <TableCell>
                     <div className="flex items-center gap-1.5" style={{ paddingLeft: depth * 20 }}>
                       {kids.length ? (
@@ -273,10 +269,13 @@ function WhereIsIt({ root, initialItem }: { root: Location; initialItem: string 
                           <ChevronRight className={cn("transition-transform duration-150", open[loc.id] && "rotate-90")} />
                         </Button>
                       ) : (
-                        <span className="w-6" />
+                        <span className="w-6 shrink-0" />
                       )}
-                      <span className={cn(depth === 0 && "font-semibold", depth === 1 && "font-medium")}>{loc.name}</span>
-                      {loc.ownership && <StatusBadge dot={false}>{placeKind(t, loc)}</StatusBadge>}
+                      {/* the kind goes under a long name instead of being cut off by the next column */}
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className={cn("break-words whitespace-normal", depth === 0 && "font-semibold", depth === 1 && "font-medium")}>{loc.name}</span>
+                        {loc.ownership && <StatusBadge dot={false}>{placeKind(t, loc)}</StatusBadge>}
+                      </span>
                     </div>
                   </TableCell>
                   <TableCell className="hidden text-muted-foreground sm:table-cell tabular">{num(dosesOf([loc.id], itemId))}</TableCell>
@@ -289,44 +288,8 @@ function WhereIsIt({ root, initialItem }: { root: Location; initialItem: string 
           </TableBody>
         </Table>
         )}</Paged>
+        <p className="border-t px-4 py-3 text-xs text-muted-foreground">{t("where.ledgerNote")}</p>
       </Card>
-
-      <div className="grid content-start gap-4">
-        <Card className="shadow-none">
-          <CardHeader>
-            <CardDescription>{t("where.total", { item: it.name })}</CardDescription>
-            <CardTitle className="text-3xl font-semibold tracking-tight tabular">{num(inStores + transitDoses)}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <dl className="divide-y">
-              <Stat label={t("where.inStores")} value={num(inStores)} />
-              <Stat label={t("where.inTransit")} value={num(transitDoses)} />
-            </dl>
-            <p className="mt-3 text-xs text-muted-foreground">{t("where.ledgerNote")}</p>
-          </CardContent>
-        </Card>
-        <Card className="gap-0 pb-0 shadow-none">
-          <CardHeader className="border-b pb-4">
-            <CardTitle className="text-base">{t("where.inTransit")}</CardTitle>
-          </CardHeader>
-          {transit.length === 0 ? (
-            <EmptyState icon={Truck} title={t("dash.noTransit")} className="py-8" />
-          ) : (
-            <ul className="divide-y">
-              {transit.map(({ tr, l }, i) => (
-                <li key={i} className="flex items-center gap-3 px-6 py-3 text-sm">
-                  <Truck className="size-4 shrink-0 text-brand" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{locById(tr.toId).name}</span>
-                    <span className="text-xs text-muted-foreground">{tr.ref}</span>
-                  </span>
-                  <span className="tabular">{num(l.vials * it.packSize)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
     </div>
   );
 }
