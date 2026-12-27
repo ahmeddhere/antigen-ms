@@ -53,3 +53,7 @@ Requirements: Docker Desktop running, Node 20+.
 - Writes wired to the database: wastage, usage (save, DCC late entry, one correction within 2 hours), transfers (confirm with differences, request create/approve/reject, send, redistribution, monthly distribution, receive, resolve differences).
 - Administration (ADMIN role only, enforced in the database by `app.require_admin()`): locations, items, lots, users, month closing and reopening, audit log. Accounts (create, email, password, delete) go through `app/api/admin/users` with the server-only `SUPABASE_SERVICE_ROLE_KEY`. Delete works only for records without history; otherwise deactivate.
 - Still demo-only: reports R1-R4 numbers. Next: report SQL functions.
+
+## Credits
+
+Menu and action icons: [Solar Bold Duotone](https://icon-sets.iconify.design/solar/) by 480 Design, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

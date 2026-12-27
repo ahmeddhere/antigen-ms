@@ -1,5 +1,5 @@
 "use client";
-import type { LucideIcon } from "lucide-react";
+import type { IconType } from "@/components/icons";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { itemById } from "@/lib/model";
@@ -13,7 +13,7 @@ export function PageHeader({ title, actions }: { title: string; description?: Re
   return (
     <>
       <h1 className="sr-only">{title}</h1>
-      {actions && <div className="mb-4 flex flex-wrap justify-end gap-2">{actions}</div>}
+      {actions && <div className="on-sky mb-4 flex flex-wrap justify-end gap-2">{actions}</div>}
     </>
   );
 }
@@ -24,19 +24,19 @@ const toneCls: Record<Tone, string> = {
   info: "border-transparent bg-info-soft text-info",
   success: "border-transparent bg-success-soft text-success",
   warning: "border-transparent bg-warning-soft text-warning",
-  danger: "border-transparent bg-destructive-soft text-destructive",
+  danger: "border-transparent bg-destructive-solid text-white",
 };
 const dotCls: Record<Tone, string> = {
   neutral: "bg-muted-foreground",
   info: "bg-info",
   success: "bg-success",
   warning: "bg-warning",
-  danger: "bg-destructive",
+  danger: "bg-white/80",
 };
 
 export function StatusBadge({ tone = "neutral", children, dot = true, className }: { tone?: Tone; children: ReactNode; dot?: boolean; className?: string }) {
   return (
-    <Badge variant="outline" data-slot="status-badge" className={cn("h-6 gap-1.5 rounded-[6px] px-2 font-semibold", toneCls[tone], className)}>
+    <Badge variant="outline" data-slot="status-badge" className={cn("h-6 gap-1.5 rounded-full px-2.5 font-semibold", toneCls[tone], className)}>
       {dot && <span data-slot="status-dot" className={cn("size-1.5 rounded-full", dotCls[tone])} aria-hidden />}
       {children}
     </Badge>
@@ -59,7 +59,7 @@ export function Qty({ itemId, doses, align = "start" }: { itemId: string; doses:
   );
 }
 
-export function EmptyState({ icon: Icon, title, description, action, className }: { icon?: LucideIcon; title: string; description?: string; action?: ReactNode; className?: string }) {
+export function EmptyState({ icon: Icon, title, description, action, className }: { icon?: IconType; title: string; description?: string; action?: ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-col items-center px-6 py-12 text-center", className)}>
       {Icon && (
@@ -119,11 +119,3 @@ export function VialDoseInput({
   );
 }
 
-export function Stat({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3 py-1.5 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="text-right font-medium tabular">{value}</dd>
-    </div>
-  );
-}

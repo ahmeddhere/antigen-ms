@@ -41,6 +41,19 @@ export function presetRange(id: Exclude<PresetId, "custom">, today = TODAY): Dat
 /** the current month so far: the 1st to today. The dashboard always shows this. */
 export const thisMonth = (today = TODAY): DateRange => presetRange("month", today);
 
+/** one whole month; the current one runs from the 1st to today */
+export function monthRange(ym: string, today = TODAY): DateRange {
+  if (ym === today.slice(0, 7)) return thisMonth(today);
+  return { from: `${ym}-01`, to: lastDayOf(ym), preset: "custom" };
+}
+
+/** what a month is compared with: the same days of the month before, or all of it once the month is over */
+export function monthBefore(r: { from: string; to: string }) {
+  const ym = r.from.slice(0, 7);
+  const p = addMonths(ym, -1);
+  return r.to === lastDayOf(ym) ? { from: `${p}-01`, to: lastDayOf(p) } : sameDaysLastMonth(r);
+}
+
 /** the same days of last month: the 1st to the same day number, cut at that month's end */
 export function sameDaysLastMonth(r: { from: string; to: string }) {
   const p = addMonths(r.from.slice(0, 7), -1);

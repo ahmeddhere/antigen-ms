@@ -3,112 +3,119 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Antigen Management design system (claude.ai artifact "Antigen Management Design System").
-   Ref 1 gives the sidebar and data-table shapes; Ref 2 gives everything else: deep ink, soft lavender canvas, one violet accent.
+/* Banadir EPI Stock design system: navy with warm accents, glass bars on a dark navy sky, white cards on a warm light page.
    Status colours carry meaning only and always ship with an icon or text:
-   success = stock ok / received · warning = expiring / VVM 3 / low · destructive = stock-out / expired / rejected · info = in transit / pending. */
+   success = stock ok / received · warning = expiring / VVM 3 / low · destructive = stock-out / expired / rejected · info = pending. */
 
 :root {
-  --radius: 0.75rem;
-  --background: #f3f2f7; /* canvas */
-  --foreground: #1d1b2c; /* ink */
-  --card: #ffffff; /* surface */
-  --card-foreground: #1d1b2c;
+  --radius: 0.875rem;
+  --background: #f9f6f2; /* the light page under the cards */
+  --foreground: #131c30; /* ink */
+  --card: #ffffff;
+  --card-foreground: #131c30;
   --popover: #ffffff;
-  --popover-foreground: #1d1b2c;
-  --primary: #1f1d33;
+  --popover-foreground: #131c30;
+  --primary: #1f3a6e;
   --primary-foreground: #ffffff;
-  --secondary: #f7f7fa; /* surface-muted */
-  --secondary-foreground: #1d1b2c;
-  --muted: #f7f7fa;
-  --muted-foreground: #64617a; /* ink-muted */
-  --subtle: #8d8aa0; /* ink-subtle: placeholders, decorative icons */
-  --accent: #ece9fc; /* brand-soft */
-  --accent-foreground: #1d1b2c;
-  --brand: #5b4bd6;
-  --brand-soft: #ece9fc;
-  --destructive: #c2410c;
-  --destructive-soft: #fde6db;
-  --warning: #8a5d00;
-  --warning-soft: #fff3c4;
-  --success: #17804a;
-  --success-soft: #e2f5e9;
-  --info: #5b4bd6;
-  --info-soft: #ece9fc;
-  --border: #e9e8ef;
-  --input: #d9d7e3; /* border-strong */
-  --ring: #7b6ef0; /* focus-ring */
-  --table-head: #efeef4;
-  --chart-1: #6c5ce7;
-  --chart-2: #bdb5f4;
-  --chart-3: #e9a90c;
-  --chart-4: #22a06b;
-  --chart-5: #e8590c;
-  --sidebar: #1f1d33;
-  --sidebar-foreground: #c9c6dc;
-  --sidebar-primary: #e7e3fd; /* active pill */
-  --sidebar-primary-foreground: #1f1d33;
-  --sidebar-accent: #2d2b46; /* hover */
+  --secondary: #f4f1ee;
+  --secondary-foreground: #131c30;
+  --muted: #f4f1ee;
+  --muted-foreground: #545e76;
+  --subtle: #757d90; /* placeholders, decorative icons */
+  --accent: #e3eaf7;
+  --accent-foreground: #131c30;
+  --brand: #1f3a6e;
+  --brand-soft: #e3eaf7;
+  --destructive: #a50f2d;
+  --destructive-soft: #fbd7d9;
+  --destructive-solid: #a50f2d; /* fills that carry white text */
+  --warning: #8c4600;
+  --warning-soft: #ffe7c6;
+  --success: #1f3f7a;
+  --success-soft: #e3eaf7;
+  --info: #7a3350;
+  --info-soft: #f5e2e8;
+  --border: #e8e3de;
+  --input: #ddd6cf;
+  --ring: #6f95e6;
+  --rim: #ffffff; /* lit edge of a card */
+  --table-head: #f4f1ee;
+  --chart-1: #e08f3e; /* used */
+  --chart-2: #a83250; /* wasted */
+  --chart-3: #2f5296; /* on hand, received */
+  --chart-4: #8f4560;
+  --chart-5: #dc8c14;
+  /* the dark navy sky behind the glass, the same in both themes but deeper in dark */
+  --sea: #0f1c38;
+  --sky: #1c3158;
+  --gold: #ffb070;
+  --gold-foreground: #2b0700;
+  --low-card: linear-gradient(160deg, #ffffff, #fff3e2);
+  --low-edge: #e8ab63;
+  --sidebar: #1c3158; /* phones only: on larger screens the sidebar is glass */
+  --sidebar-foreground: #e6ebf5;
+  --sidebar-primary: #ffd6b0; /* logo and avatar */
+  --sidebar-primary-foreground: #1c3158;
+  --sidebar-accent: rgba(255, 255, 255, 0.1); /* hover */
   --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #33314b;
-  --sidebar-ring: #a99dff;
-  --elev-xs: 0 1px 2px rgba(31, 29, 51, 0.05);
-  --elev-card: 0 1px 2px rgba(31, 29, 51, 0.04);
-  --elev-raised: 0 2px 6px rgba(31, 29, 51, 0.06), 0 16px 36px -10px rgba(31, 29, 51, 0.18);
+  --sidebar-border: rgba(255, 255, 255, 0.16);
+  --sidebar-ring: #9db8f0;
+  --elev-xs: 0 1px 2px rgba(15, 28, 56, 0.05);
+  --elev-card: 0 1px 2px rgba(15, 28, 56, 0.05), 0 18px 36px -20px rgba(15, 28, 56, 0.34);
+  --elev-raised: 0 2px 6px rgba(15, 28, 56, 0.06), 0 22px 44px -18px rgba(15, 28, 56, 0.5);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .dark {
-  --background: #0e0d18;
-  --foreground: #f2f1f8;
-  --card: #191827;
-  --card-foreground: #f2f1f8;
-  --popover: #1d1c2d;
-  --popover-foreground: #f2f1f8;
-  --primary: #e7e3fd;
-  --primary-foreground: #1f1d33;
-  --secondary: #211f31;
-  --secondary-foreground: #f2f1f8;
-  --muted: #211f31;
-  --muted-foreground: #a7a4bb;
-  --subtle: #7c7993;
-  --accent: #2a2550;
-  --accent-foreground: #f2f1f8;
-  --brand: #a99dff;
-  --brand-soft: #2a2550;
-  --destructive: #ff8a65;
-  --destructive-soft: #3d1f17;
-  --warning: #f2c14e;
-  --warning-soft: #3a2f12;
-  --success: #4ad08a;
-  --success-soft: #173326;
-  --info: #a99dff;
-  --info-soft: #2a2550;
-  --border: #2a2840;
-  --input: #3a3852;
-  --ring: #a99dff;
-  --table-head: #252336;
-  --chart-1: #a99dff;
-  --chart-2: #5b5390;
-  --chart-3: #f2c14e;
-  --chart-4: #4ad08a;
-  --chart-5: #ff8a65;
-  --sidebar: #15141f;
-  --sidebar-foreground: #b5b2c9;
-  --sidebar-primary: #e7e3fd;
-  --sidebar-primary-foreground: #1f1d33;
-  --sidebar-accent: #23213a;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #2a2840;
-  --sidebar-ring: #a99dff;
+  --background: #090f1c;
+  --foreground: #f5f4f2;
+  --card: #151f35;
+  --card-foreground: #f5f4f2;
+  --popover: #1a2641;
+  --popover-foreground: #f5f4f2;
+  --primary: #a3bdf3;
+  --primary-foreground: #0f1c38;
+  --secondary: #1f2d4a;
+  --secondary-foreground: #f5f4f2;
+  --muted: #1f2d4a;
+  --muted-foreground: #b2bdd3;
+  --subtle: #8d99b3;
+  --accent: #27406e;
+  --accent-foreground: #f5f4f2;
+  --brand: #a3bdf3;
+  --brand-soft: #27406e;
+  --destructive: #ffb3b5;
+  --destructive-soft: #64192a;
+  --destructive-solid: #b3203a;
+  --warning: #ffc988;
+  --warning-soft: #4f3517;
+  --success: #c0d2f8;
+  --success-soft: #263f6d;
+  --info: #f5b8ce;
+  --info-soft: #4d2b41;
+  --border: #2e3d5c;
+  --input: #3a4b6e;
+  --ring: #9db8f0;
+  --rim: rgba(255, 255, 255, 0.1);
+  --table-head: #1f2d4a;
+  --chart-1: #cf8c2e;
+  --chart-2: #e0607f;
+  --chart-3: #7ea3ea;
+  --chart-4: #c0708e;
+  --chart-5: #e8a63c;
+  --sea: #0a1224;
+  --sky: #172746;
+  --low-card: linear-gradient(160deg, #33291f, #453016);
+  --low-edge: #b0763a;
+  --sidebar: #172746;
   --elev-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --elev-card: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --elev-raised: 0 2px 6px rgba(0, 0, 0, 0.35), 0 16px 36px -10px rgba(0, 0, 0, 0.6);
+  --elev-card: 0 18px 36px -20px rgba(0, 0, 0, 0.8);
+  --elev-raised: 0 2px 6px rgba(0, 0, 0, 0.35), 0 22px 44px -18px rgba(0, 0, 0, 0.8);
 }
 
 @theme inline {
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -126,6 +133,12 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-solid: var(--destructive-solid);
+  --color-gold: var(--gold);
+  --color-gold-foreground: var(--gold-foreground);
+  --color-sea: var(--sea);
+  --color-sky: var(--sky);
+  --color-rim: var(--rim);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-success: var(--success);
@@ -158,6 +171,7 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: 1.5rem;
 }
 
 @layer base {
@@ -233,6 +247,20 @@
   transition-delay: 0ms;
 }
 
+/* closed menu: no scrollbar, it would take the icons' room (the list still scrolls); a soft edge shows there is more below */
+[data-collapsible="icon"] [data-sidebar="content"] {
+  scrollbar-width: none;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+}
+[data-collapsible="icon"] [data-sidebar="content"]::-webkit-scrollbar {
+  display: none;
+}
+/* the warm tile alone marks the open page; a second ring around it only crowds the narrow column */
+[data-collapsible="icon"] [data-sidebar="menu-button"][data-active="true"] {
+  background: none;
+  box-shadow: none;
+}
+
 /* slim scrollbars in the brand's neutral tones */
 html,
 [data-sidebar="content"] {
@@ -243,25 +271,267 @@ html,
   scrollbar-color: color-mix(in oklch, var(--sidebar-foreground) 25%, transparent) transparent;
 }
 
-@layer utilities {
-  /* soft entry for page content */
-  .page-in {
-    animation: page-in 0.28s var(--ease-out) both;
+/* ---------- glass: only for bars and controls that sit on the navy sky ---------- */
+@utility glass {
+  color: #fff;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.05) 45%, rgba(255, 255, 255, 0.1));
+  backdrop-filter: blur(22px) saturate(115%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 1px 0 0 rgba(255, 255, 255, 0.18), inset -1px 0 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14), 0 20px 40px -20px rgba(6, 11, 24, 0.7);
+}
+/* the same glass over a navy tint: stays readable when light content scrolls under it */
+@utility glass-bar {
+  color: #fff;
+  background:
+    linear-gradient(140deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.05) 45%, rgba(255, 255, 255, 0.1)),
+    color-mix(in srgb, var(--sky) 82%, transparent);
+  backdrop-filter: blur(22px) saturate(115%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.14), 0 18px 34px -20px rgba(6, 11, 24, 0.7);
+}
+@utility btn-navy {
+  background: linear-gradient(#2d4d8b, #182e5b);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 8px 18px -8px rgba(24, 46, 91, 0.7);
+}
+@utility btn-gold {
+  color: #1f3a6e;
+  background: linear-gradient(#fff, #ffe9d6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 10px 22px -10px rgba(0, 0, 0, 0.6);
+}
+/* logo and avatar */
+@utility peach {
+  color: #1c3158;
+  background: linear-gradient(145deg, #fff, #ffd6b0);
+  box-shadow: inset 0 1px 0 #fff;
+}
+@utility nav-on {
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.18), 0 8px 18px -10px rgba(0, 0, 0, 0.6);
+}
+
+/* the main button turns light where it sits on the navy sky */
+.on-sky [data-slot="button"][data-variant="default"] {
+  color: #1f3a6e;
+  background: linear-gradient(#fff, #ffe9d6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 10px 22px -10px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- motion: answers a click, never plays when the app opens ---------- */
+/* the highlight behind the chosen tab, moved by SlidePill */
+@utility slide-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  transition: transform 0.35s var(--ease-drawer), width 0.35s var(--ease-drawer), height 0.35s var(--ease-drawer), opacity 0.15s ease-out;
+}
+/* a new page or tab rises in; [data-moved] is set after the first change, so opening the app stays still */
+[data-moved] .swap-in {
+  animation: swap-in 0.28s var(--ease-out);
+}
+[data-slot="tabs"][data-moved] > [data-slot="tabs-content"][data-state="active"] {
+  animation: swap-in 0.22s var(--ease-out);
+}
+/* rows of a branch the user opened */
+.row-in {
+  animation: row-in 0.2s ease-out;
+}
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
-  .dot-grid {
-    background-image: radial-gradient(color-mix(in oklch, var(--foreground) 10%, transparent) 1px, transparent 1px);
-    background-size: 18px 18px;
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
   }
 }
 
-@keyframes page-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
+@layer components {
+  /* the sky: soft navy light with one warm glow, fading into the sea colour */
+  .aurora {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: -1;
+    height: 660px;
+    max-height: 100%; /* never past the end of a short page */
+    overflow: hidden;
+    pointer-events: none;
+    mask-image: linear-gradient(#000 60%, transparent);
+    background:
+      radial-gradient(60% 70% at 78% 6%, #33508a 0, transparent 70%), radial-gradient(46% 60% at 46% 0, #2a4478 0, transparent 72%),
+      radial-gradient(40% 60% at 8% 12%, #22396a 0, transparent 72%), radial-gradient(30% 40% at 97% 40%, #b0683c 0, transparent 74%),
+      var(--sky);
   }
-  to {
-    opacity: 1;
-    transform: none;
+  .dark .aurora {
+    filter: brightness(0.72);
+  }
+  .aurora::before {
+    content: "";
+    position: absolute;
+    inset: -30%;
+    opacity: 0.18;
+    filter: blur(14px);
+    background: repeating-linear-gradient(104deg, transparent 0 5%, #ffcfa8 9%, #8fb0f0 13%, transparent 18%, #ffd09a 23%, transparent 28%);
+    mask-image: radial-gradient(60% 60% at 74% 22%, #000 10%, transparent 72%);
+  }
+  /* the light page: starts where this empty element stands and runs to the bottom of the content area, which clips it */
+  .shore {
+    position: absolute;
+    right: 0;
+    left: 0;
+    z-index: -1;
+    height: 100000px;
+    border-radius: 44px 0 0 0;
+    background: var(--background);
+    pointer-events: none;
+  }
+
+  /* menu icons sit in a small glass tile; the open page gets a warm one */
+  .nav-tile {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 11px;
+    color: #dfe8fb;
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.06));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  }
+  .nav-tile svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  :hover > .nav-tile {
+    color: #fff;
+  }
+  [data-active="true"] > .nav-tile {
+    color: #1c3158;
+    background: linear-gradient(145deg, #ffe3c8, #ffb070);
+    box-shadow: inset 0 1px 0 #fff, 0 6px 12px -6px rgba(255, 160, 90, 0.7);
+  }
+
+  /* ---------- dashboard: one card per item ---------- */
+  .item-card {
+    position: relative;
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+    padding: 20px;
+    border-radius: 24px;
+    color: var(--foreground);
+    text-align: left;
+    background: var(--card);
+    box-shadow: inset 0 0 0 1px var(--rim), var(--elev-card);
+    transition: transform 0.35s var(--ease-out), box-shadow 0.25s;
+  }
+  /* mouse only: on touch the lift would stay on after a tap */
+  @media (hover: hover) {
+    .item-card:hover {
+      transform: translateY(-3px);
+    }
+  }
+  .item-card:active {
+    transform: scale(0.985);
+  }
+  .item-card:focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* under a month of stock, or none */
+  .item-card[data-low="true"] {
+    background: var(--low-card);
+    box-shadow: inset 0 0 0 1.5px var(--low-edge), var(--elev-card);
+  }
+  /* the item the chart shows */
+  .item-card[aria-pressed="true"] {
+    --foreground: #fff;
+    --muted-foreground: #ccd7ec;
+    --border: rgba(255, 255, 255, 0.18);
+    --chart-2: #ff7f9c;
+    --chart-3: #a9c6ff;
+    --success: #ffdcbb;
+    --destructive: #ffc9c0;
+    background: radial-gradient(90% 90% at 100% 0, #3f639f 0, transparent 70%), linear-gradient(155deg, #233d70, #0f1c38 75%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 24px 40px -22px rgba(15, 28, 56, 0.85);
+  }
+  .item-card[aria-pressed="false"] {
+    --chart-2: #c23a5c;
+  }
+  .dark .item-card[aria-pressed="false"] {
+    --chart-2: #e0607f;
+  }
+
+  /* ---------- dashboard: ranking chart ---------- */
+  .rank-plot {
+    --top: 28px;
+    --high: 280px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+  }
+  .rank-axis {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: calc(var(--top) + var(--high));
+    padding: var(--top) 4px 0 0;
+    background: var(--card);
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+    text-align: right;
+  }
+  .rank-axis span {
+    height: 0;
+    line-height: 0;
+  }
+  .rank-cols {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    padding-top: var(--top);
+    background:
+      linear-gradient(var(--border), var(--border)) 0 28px / 100% 1px, linear-gradient(var(--border), var(--border)) 0 98px / 100% 1px,
+      linear-gradient(var(--border), var(--border)) 0 168px / 100% 1px, linear-gradient(var(--border), var(--border)) 0 238px / 100% 1px,
+      linear-gradient(var(--muted-foreground), var(--muted-foreground)) 0 307px / 100% 1px;
+    background-repeat: no-repeat;
+  }
+  .rank-bar {
+    position: relative;
+    display: block;
+    width: min(72px, 68%);
+    border-radius: 12px 12px 0 0;
+    background: var(--mark);
+    transition: height 0.4s var(--ease-drawer), background-color 0.2s ease-out;
+  }
+  .rank-dot {
+    position: absolute;
+    left: 50%;
+    width: 14px;
+    height: 14px;
+    margin: 0 0 -7px -7px;
+    border-radius: 50%;
+    background: var(--mark);
+    box-shadow: 0 0 0 3px var(--card);
+  }
+  .rank-value {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    margin-bottom: 3px;
+    transform: translateX(-50%);
+    color: var(--foreground);
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
   }
 }
 
@@ -270,6 +540,25 @@ html,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  /* nothing travels or scales, but a short fade still softens each change */
+  [data-moved] .swap-in,
+  [data-slot="tabs"][data-moved] > [data-slot="tabs-content"][data-state="active"],
+  .row-in {
+    animation: row-in 0.18s ease-out !important;
+  }
+  [data-slot$="-content"][data-state]:not([data-slot="tabs-content"]),
+  [data-slot$="-overlay"][data-state] {
+    --tw-enter-opacity: 0 !important;
+    --tw-exit-opacity: 0 !important;
+    --tw-enter-scale: 1 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+    animation-duration: 0.15s !important;
   }
 }

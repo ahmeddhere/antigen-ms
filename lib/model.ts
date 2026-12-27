@@ -37,14 +37,14 @@ export type Item = {
   packSize: number;
 };
 
-/** a supply that goes with an antigen: qty in the supply's base unit, per dose given or per vial opened */
+/** an accessory that goes with an antigen: qty in the accessory's base unit, per dose given or per vial opened */
 export type SupplyRule = { antigenId: string; itemId: string; qty: number; per: "DOSE" | "VIAL" };
 
 export type Batch = { id: string; itemId: string; lot: string; expiry: string };
 
 export type Line = { itemId: string; batchId: string; vials: number; receivedVials?: number; /** database line id */ lineId?: number };
 
-export type TransferStatus = "DISPATCHED" | "RECEIVED" | "RECEIVED_WITH_DISCREPANCY";
+export type TransferStatus = "RECEIVED" | "RECEIVED_WITH_DISCREPANCY";
 export type Transfer = {
   id: string;
   ref: string;
@@ -175,7 +175,7 @@ export const knownItemId = (id: string | null | undefined) => (id && items.some(
 export const isTiedDiluent = (it: Item) => it.type === "DILUENT" && !!it.parentId;
 
 /**
- * What goes with some antigens: each antigen's diluent (one pack per vial) and its supply rules
+ * What goes with some antigens: each antigen's diluent (one pack per vial) and its accessory rules
  * (qty per dose or per vial). Returns, per item, the amount in its base unit, whole packs, and the
  * antigens it comes with. The screens show these as lines the user can still change.
  */
@@ -198,6 +198,14 @@ export function followTotals(list: { antigenId: string; vials: number; doses?: n
 }
 
 export const batchById = (id: string) => batches.find((b) => b.id === id) ?? { id, itemId: "", lot: "—", expiry: "9999-12-31" };
+
+/**
+ * Accessories (syringes, safety boxes) carry no lot number or expiry date. The database wants both on every
+ * batch, so they are kept under this one lot, which never expires; screens show it as "No lot" or "—".
+ */
+export const NO_LOT = "NO-LOT";
+export const NO_EXPIRY = "9999-12-31";
+export const needsLot = (itemId: string) => itemById(itemId).type !== "ACCESSORY" || !itemId;
 
 /** Today in Mogadishu (YYYY-MM-DD), the same day the database uses (app.today()). */
 export const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Mogadishu" }).format(new Date());

@@ -9,8 +9,8 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
       data-slot="table-container"
       className={cn(
         "relative w-full overflow-x-auto px-2 py-2 sm:px-3",
-        // status pills in tables: soft rounded pill, text only (design ref 1)
-        "[&_[data-slot=status-badge]]:rounded-full [&_[data-slot=status-badge]]:font-medium [&_[data-slot=status-dot]]:hidden"
+        // status pills in tables: soft rounded pill, dot and text (approved design)
+        "[&_[data-slot=status-badge]]:rounded-full"
       )}
     >
       <table
@@ -27,7 +27,7 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("[&_th]:bg-table-head [&_th:first-child]:rounded-l-[10px] [&_th:last-child]:rounded-r-[10px]", className)}
+      className={cn("[&_th]:bg-table-head [&_th:first-child]:rounded-l-[12px] [&_th:last-child]:rounded-r-[12px]", className)}
       {...props}
     />
   )
@@ -61,7 +61,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "transition-colors hover:bg-muted has-aria-expanded:bg-muted data-[state=selected]:bg-brand-soft/60",
+        "transition-colors hover:bg-muted/60 has-aria-expanded:bg-muted data-[state=selected]:bg-brand-soft/60",
         className
       )}
       {...props}
@@ -74,7 +74,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-12 px-4 text-left align-middle text-sm font-normal whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+        "h-12 px-4 text-left align-middle text-[13px] font-semibold whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
         className
       )}
       {...props}

@@ -2,7 +2,7 @@
 // Reports R1-R4. Every number comes from the database (supabase/migrations/20261129000005_reports.sql):
 // rpc_report_stock = ledger movements per place x item for the month, rpc_report_distribution = doses sent.
 import { useEffect, useMemo, useState } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2 } from "@/components/icons";
 import { toast } from "sonner";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { itemCodeOf, itemDb, locCodeOf, locDb } from "@/lib/live";
@@ -178,7 +178,7 @@ export default function ReportsScreen() {
     .map((d) => ({ d, v: antigens.map((a) => dist.filter((x) => x.to === d.id && x.item === a.id).reduce((s, x) => s + x.qty, 0)) }))
     .filter((x) => x.d.active || x.v.some((n) => n > 0));
 
-  // R4: supplies (accessories) in the whole scope
+  // R4: accessories in the whole scope
   const r4 = useMemo(() => {
     const rows = mv ?? [];
     return items
@@ -236,7 +236,7 @@ export default function ReportsScreen() {
       <Tabs value={rep} onValueChange={(v) => setRep(v as R)}>
         <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <TabsList className="grid w-full grid-cols-2 group-data-[orientation=horizontal]/tabs:h-auto sm:inline-flex sm:w-fit sm:group-data-[orientation=horizontal]/tabs:h-9">
+            <TabsList className="grid w-full grid-cols-2 group-data-[orientation=horizontal]/tabs:h-auto sm:inline-flex sm:w-fit sm:group-data-[orientation=horizontal]/tabs:h-13">
               <TabsTrigger value="r1">{t("rep.r1")}</TabsTrigger>
               <TabsTrigger value="r2">{t("rep.r2")}</TabsTrigger>
               <TabsTrigger value="r3">{t("rep.r3")}</TabsTrigger>

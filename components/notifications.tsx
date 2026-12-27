@@ -2,11 +2,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, Bell, CheckCheck, CircleSlash, ClipboardCheck, Clock, Inbox, Loader2, PackageCheck, RefreshCw, Truck,
-} from "lucide-react";
+  AlertTriangle, Bell, CheckCheck, CircleSlash, ClipboardCheck, Clock, Inbox, Loader2, RefreshCw,
+} from "@/components/icons";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
-import { alertsFor, incomingFor, requestsToApprove, type Alert } from "@/lib/data";
+import { alertsFor, requestsToApprove, type Alert } from "@/lib/data";
 import { TODAY, facilitiesMissingUsage } from "@/lib/model";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ type Tone = "red" | "amber" | "cold";
 type Note = { key: string; tone: Tone; icon: typeof Bell; text: string; href: string };
 
 const icons: Record<Alert["kind"], typeof Bell> = {
-  stockout: CircleSlash, expiry: Clock, discrepancy: AlertTriangle, missing: ClipboardCheck, transit: Truck, request: Inbox,
+  stockout: CircleSlash, expiry: Clock, discrepancy: AlertTriangle, missing: ClipboardCheck, request: Inbox,
 };
 
 const storeKey = (userId: string) => `epi.notifications.read.${userId}`;
@@ -55,14 +55,6 @@ export function NotificationBell() {
   const notes = useMemo<Note[]>(() => {
     if (!user || !location) return [];
     const out: Note[] = [];
-    const incoming = incomingFor(location.id);
-    if (incoming.length) {
-      out.push({
-        key: `incoming:${incoming.map((x) => x.id).sort().join(",")}`,
-        tone: "cold", icon: PackageCheck, href: "/transfers?tab=incoming",
-        text: t("dash.task.incoming", { n: incoming.length }),
-      });
-    }
     const approvals = requestsToApprove(location.id);
     if (approvals.length) {
       out.push({
@@ -121,14 +113,14 @@ export function NotificationBell() {
           {unread > 0 && (
             <span
               aria-hidden
-              className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-white tabular ring-2 ring-background"
+              className="absolute top-1 right-1 grid h-4 min-w-4 place-items-center rounded-full bg-gold px-1 text-[10px] leading-none font-bold text-gold-foreground tabular"
             >
               {unread > 9 ? "9+" : unread}
             </span>
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={8} className="w-[min(92vw,300px)] gap-0 overflow-hidden rounded-lg p-0 shadow-raised">
+      <PopoverContent align="end" sideOffset={8} className="w-[min(92vw,300px)] gap-0 overflow-hidden p-0 shadow-raised">
         <div className="flex h-9 items-center gap-0.5 border-b pr-1 pl-3">
           <p className="flex-1 text-xs font-medium">
             {t("bell.title")}
