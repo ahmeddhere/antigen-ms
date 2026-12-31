@@ -208,7 +208,14 @@ export const NO_EXPIRY = "9999-12-31";
 export const needsLot = (itemId: string) => itemById(itemId).type !== "ACCESSORY" || !itemId;
 
 /** Today in Mogadishu (YYYY-MM-DD), the same day the database uses (app.today()). */
-export const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Mogadishu" }).format(new Date());
+const mogadishuDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Mogadishu" }).format(new Date());
+export let TODAY = mogadishuDay();
+/** true when midnight has passed since the data was loaded (a phone left open overnight) */
+export const dayChanged = () => mogadishuDay() !== TODAY;
+/** moves TODAY on; called with every data load, so the date and the data always belong together */
+export const refreshToday = () => {
+  TODAY = mogadishuDay();
+};
 
 export const daysUntil = (iso: string) =>
   Math.round((Date.parse(iso) - Date.parse(TODAY)) / 86_400_000);

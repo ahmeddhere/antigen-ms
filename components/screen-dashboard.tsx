@@ -23,6 +23,7 @@ import { MonthPicker } from "./month-picker";
 import { EmptyState, StatusBadge, type Tone } from "./common";
 import { VVM } from "./vvm";
 import { SlidePill, Swap } from "./motion";
+import { moveTab } from "./tab-keys";
 import { FilterMenu, Paged, optionsOf, useFilters, type FilterGroup } from "./data-table";
 
 const statusTone: Record<Transfer["status"], Tone> = { RECEIVED: "success", RECEIVED_WITH_DISCREPANCY: "warning" };
@@ -30,7 +31,7 @@ const statusTone: Record<Transfer["status"], Tone> = { RECEIVED: "success", RECE
 type Tab = "places" | "stock" | "movements";
 
 export default function DashboardScreen() {
-  const { user, location, scope } = useSession();
+  const { user, location, scope, version } = useSession();
   const { t } = useT();
   const [tabRaw, setTab] = useState<Tab | null>(null);
   const [q, setQ] = useState("");
@@ -38,7 +39,9 @@ export default function DashboardScreen() {
   // one month at a time: this month so far (1st to today), or a past month in full; the ledger holds the last 12
   const thisYm = TODAY.slice(0, 7);
   const [ym, setYm] = useState(thisYm);
-  const range = useMemo(() => monthRange(ym), [ym]);
+  // version: the running month ends today, and today moves on with a data load
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const range = useMemo(() => monthRange(ym), [ym, version]);
   const past = ym !== thisYm;
   if (!user || !location) return null;
 
@@ -196,14 +199,17 @@ export default function DashboardScreen() {
       <section className="swap-in overflow-hidden rounded-[22px] border border-rim bg-card shadow-card">
         {/* pill tabs, same shape as the chart switcher above */}
         <div className="border-b px-4 pt-4 pb-3 sm:px-5">
-          <div className="relative flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-1 shadow-[inset_0_1px_3px_rgba(15,28,56,.14)] [scrollbar-width:none]" role="tablist">
+          <div className="relative flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-1 shadow-[inset_0_1px_3px_rgba(15,28,56,.14)] [scrollbar-width:none]" role="tablist" aria-label={t("nav.dashboard")} onKeyDown={moveTab}>
             <SlidePill className="bg-card shadow-[0_3px_10px_-3px_rgba(15,28,56,.35)] dark:bg-[#2b4475]" />
             {tabs.map((tb) => (
               <button
                 key={tb.id}
                 type="button"
                 role="tab"
+                id={`dash-tab-${tb.id}`}
+                aria-controls="dash-panel"
                 aria-selected={tab === tb.id}
+                tabIndex={tab === tb.id ? 0 : -1}
                 onClick={() => {
                   setTab(tb.id);
                   setFilters({});
@@ -236,6 +242,7 @@ export default function DashboardScreen() {
           </div>
         </div>
 
+        <div role="tabpanel" id="dash-panel" aria-labelledby={`dash-tab-${tab}`}>
         <Swap on={tab}>
           {tab === "places" &&
             (placeShown.length === 0 ? (
@@ -409,6 +416,7 @@ export default function DashboardScreen() {
             ))}
 
         </Swap>
+        </div>
       </section>
     </div>
   );

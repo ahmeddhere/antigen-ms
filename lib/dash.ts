@@ -160,6 +160,8 @@ export function placeRow(p: { loc: Location; own: boolean; stores: Set<string> }
   let used: string | null = null;
   for (const f of flows) {
     if (!p.stores.has(f.locId) || !isAntigen.has(f.itemId) || f.day > span.to) continue;
+    // deleted or fully corrected: nothing was left of it that day
+    if (f.qty === 0) continue;
     if (counts(f, "used", p.loc.id)) {
       if (!used || f.day > used) used = f.day;
     } else if (counts(f, "received", p.loc.id)) {

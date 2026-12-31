@@ -6,9 +6,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   TODAY, antigens, audit, rules, balances, batches, discrepancies, facilitiesMissingUsage, items, locations, periods,
-  receipts, requests, transfers, trend, users, flows,
+  receipts, refreshToday, requests, transfers, trend, users, flows,
   type Balance, type Batch, type Flow, type Discrepancy, type Item, type Location, type Receipt, type StockRequest, type SupplyRule, type Transfer, type User,
 } from "./model";
+import { allRows, rows, type Row } from "./paging";
 
 /** screen id ("12") → database id (12), checked against what was loaded */
 const locationIds = new Map<string, number>();
@@ -29,7 +30,9 @@ export const locCodeOf = (id: number) => (locationIds.has(String(id)) ? String(i
 export const itemCodeOf = (id: number) => (itemIds.has(String(id)) ? String(id) : undefined);
 
 function replace<T>(target: T[], next: unknown[]) {
-  target.splice(0, target.length, ...(next as T[]));
+  // one by one: spreading a long list into a call overflows the stack
+  target.length = 0;
+  for (const n of next) target.push(n as T);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -42,75 +45,187 @@ function lastMonths(n: number) {
   });
 }
 
-type Row = Record<string, unknown>;
+/**
+ * What can be loaded on its own. "setup" is places and people: they decide which rows the user may see, so a change
+ * there loads everything again.
+ */
+export type Part = "setup" | "catalog" | "moves" | "requests" | "stock" | "periods" | "audit";
+export const ALL_PARTS: readonly Part[] = ["setup", "catalog", "moves", "requests", "stock", "periods", "audit"];
+/** what sending, receiving, usage and wastage can change */
+export const STOCK_PARTS: readonly Part[] = ["catalog", "moves", "requests", "stock", "audit"];
 
-async function rows<T = Row>(q: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
-  const { data, error } = await q;
-  if (error) throw new Error(error.message);
-  return (data ?? []) as T[];
+/** which part a changed table belongs to (all are in the supabase_realtime publication, migration 20261209000014) */
+export const TABLE_PART: Record<string, Part> = {
+  locations: "setup",
+  profiles: "setup",
+  items: "catalog",
+  item_accessory_rules: "catalog",
+  batches: "catalog",
+  stock_transactions: "moves",
+  stock_transaction_lines: "moves",
+  transfer_discrepancies: "moves",
+  stock_requests: "requests",
+  stock_ledger: "stock",
+  stock_balance: "stock",
+  periods: "periods",
+  audit_log: "audit",
+};
+
+type Raw = {
+  locs: Row[]; profs: Row[];
+  its: Row[]; bats: Row[]; ruls: Row[];
+  txns: Row[]; rcvs: Row[]; usageToday: Row[];
+  reqs: Row[];
+  bal: Row[]; ledger: Map<number, Row>;
+  pers: Row[];
+  auditRows: Row[];
+};
+/** the rows of the last load, and who they belong to: another person, role or place never reuses them */
+let kept: { who: string; raw: Raw } | null = null;
+
+/** forget the loaded rows (sign-out) */
+export function forgetLive() {
+  kept = null;
 }
 
-async function allRows(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>) {
-  const out: Row[] = [];
-  for (let from = 0; ; from += 1000) {
-    const got = await rows(page(from, from + 999));
-    out.push(...got);
-    if (got.length < 1000) return out;
+/**
+ * Ledger rows are never changed or deleted, so after the first load only new ones are read. Ids are handed out before
+ * a save is finished, so a lower id can appear a moment after a higher one: the last few are read again.
+ */
+const LEDGER_OVERLAP = 500;
+
+/** the first moment of a month in Mogadishu */
+const monthStart = (ym: string) => new Date(`${ym}-01T00:00:00+03:00`).toISOString();
+
+const TRANSFER_COLS =
+  "id, ref, type, status, from_location_id, to_location_id, dispatched_at, received_at, created_by, " +
+  "lines:stock_transaction_lines(id, batch_id, vials, quantity, received_quantity, disc:transfer_discrepancies(reason, resolution))";
+
+/** reads the asked parts from the database; the rest comes from the last load */
+async function fetchRaw(sb: SupabaseClient, parts: Set<Part>, last: Raw | null, months: string[]): Promise<Raw> {
+  const since = monthStart(months[0]);
+  let old = last;
+  const loadSetup = () =>
+    Promise.all([
+      allRows((a, b) => sb.from("locations").select("id, name, parent_id, level, facility_type, ownership, is_active").order("id").range(a, b)),
+      allRows((a, b) => sb.from("profiles").select("id, email, full_name, phone, role, location_id, is_active").order("id").range(a, b)),
+    ]);
+  let setup: Promise<Row[][]>;
+  if (!old) setup = loadSetup();
+  else if (!parts.has("setup")) setup = Promise.resolve([old.locs, old.profs]);
+  else {
+    // a moved place or a changed role changes which rows this person may see, so nothing kept can be trusted
+    const now = await loadSetup();
+    if (JSON.stringify(now) !== JSON.stringify([old.locs, old.profs])) old = null;
+    setup = Promise.resolve(now);
   }
-}
+  const get = <T,>(part: Part, load: () => Promise<T>, had: T | undefined): Promise<T> =>
+    !old || parts.has(part) || had === undefined ? load() : Promise.resolve(had);
 
-export async function loadLive(sb: SupabaseClient, me: { locationId: number }) {
-  const months = lastMonths(12);
-  const [locs, its, bats, bal, txns, reqs, profs, usageToday, ledger, pers, ruls, rcvs] = await Promise.all([
-    rows(sb.from("locations").select("id, name, parent_id, level, facility_type, ownership, is_active").order("id")),
-    rows(sb.from("items").select("id, name, type, parent_id, base_unit, pack_unit, pack_size, is_active").order("id")),
-    rows(sb.from("batches").select("id, item_id, lot, expiry")),
-    rows(sb.from("stock_balance").select("location_id, batch_id, qty").gt("qty", 0)),
-    rows(
-      sb
-        .from("stock_transactions")
-        .select(
-          "id, ref, type, status, from_location_id, to_location_id, dispatched_at, received_at, created_by, " +
-            "lines:stock_transaction_lines(id, batch_id, vials, quantity, received_quantity, disc:transfer_discrepancies(reason, resolution))",
-        )
-        .in("type", ["TRANSFER", "REDISTRIBUTION"])
-        .neq("status", "CANCELLED")
-        .order("dispatched_at", { ascending: false })
-        .limit(300),
-    ),
-    rows(
-      sb
-        .from("stock_requests")
-        .select("id, ref, from_location_id, to_location_id, status, note, requested_at, requested_by, lines:stock_request_lines(item_id, requested_vials, approved_vials)")
-        .order("requested_at", { ascending: false })
-        .limit(300),
-    ),
-    rows(sb.from("profiles").select("id, email, full_name, phone, role, location_id, is_active")),
-    rows(sb.from("stock_transactions").select("from_location_id").eq("type", "USAGE").eq("tran_date", TODAY).neq("status", "CANCELLED")),
-    // the server returns at most 1000 rows a call, so read the ledger page by page
-    allRows((a, b) =>
+  const ledger = async () => {
+    const map = new Map(old?.ledger);
+    let newest = 0;
+    for (const id of map.keys()) if (id > newest) newest = id;
+    const fresh = await allRows((a, b) =>
       sb
         .from("stock_ledger")
         .select("id, location_id, batch_id, period, tran_date, movement, qty")
+        .gt("id", Math.max(0, newest - LEDGER_OVERLAP))
         .gte("period", months[0])
         // every movement but the month's opening row, so the dashboard can rebuild the stock day by day
         .neq("movement", "OPENING")
         .order("id")
         .range(a, b),
-    ),
-    rows(sb.from("periods").select("period, status, closed_by, closed_at").order("period", { ascending: false })),
-    rows(sb.from("item_accessory_rules").select("antigen_id, accessory_id, qty, per")),
-    // stock taken in from outside (Receive tab history)
-    rows(
-      sb
-        .from("stock_transactions")
-        .select("id, ref, to_location_id, source, created_at, created_by, lines:stock_transaction_lines(batch_id, vials, quantity)")
-        .eq("type", "RECEIVE")
-        .neq("status", "CANCELLED")
-        .order("created_at", { ascending: false })
-        .limit(300),
-    ),
+    );
+    for (const r of fresh) map.set(r.id as number, r);
+    return map;
+  };
+
+  // the last 12 months, plus anything older that still waits for someone
+  const transfers = async () => {
+    const base = () => sb.from("stock_transactions");
+    const [recent, open] = await Promise.all([
+      allRows((a, b) =>
+        base()
+          .select(TRANSFER_COLS)
+          .in("type", ["TRANSFER", "REDISTRIBUTION"])
+          .neq("status", "CANCELLED")
+          .gte("dispatched_at", since)
+          .order("dispatched_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(a, b),
+      ),
+      allRows((a, b) =>
+        base()
+          .select(`${TRANSFER_COLS}, open:stock_transaction_lines!inner(id, d:transfer_discrepancies!inner(resolution))`)
+          .in("type", ["TRANSFER", "REDISTRIBUTION"])
+          .neq("status", "CANCELLED")
+          .lt("dispatched_at", since)
+          .eq("open.d.resolution", "PENDING")
+          .order("dispatched_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(a, b),
+      ),
+    ]);
+    return [...recent, ...open];
+  };
+
+  const [[locs, profs], its, bats, ruls, txns, rcvs, usageToday, reqs, bal, led, pers, auditRows] = await Promise.all([
+    setup,
+    get("catalog", () => allRows((a, b) => sb.from("items").select("id, name, type, parent_id, base_unit, pack_unit, pack_size, is_active").order("id").range(a, b)), old?.its),
+    get("catalog", () => allRows((a, b) => sb.from("batches").select("id, item_id, lot, expiry").order("id").range(a, b)), old?.bats),
+    get("catalog", () => allRows((a, b) => sb.from("item_accessory_rules").select("antigen_id, accessory_id, qty, per").order("antigen_id").order("accessory_id").range(a, b)), old?.ruls),
+    get("moves", transfers, old?.txns),
+    // stock taken in from outside (Receive tab history), last 12 months
+    get("moves", () =>
+      allRows((a, b) =>
+        sb
+          .from("stock_transactions")
+          .select("id, ref, to_location_id, source, created_at, created_by, lines:stock_transaction_lines(batch_id, vials, quantity)")
+          .eq("type", "RECEIVE")
+          .neq("status", "CANCELLED")
+          .gte("created_at", since)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(a, b),
+      ), old?.rcvs),
+    get("moves", () => allRows((a, b) => sb.from("stock_transactions").select("from_location_id").eq("type", "USAGE").eq("tran_date", TODAY).neq("status", "CANCELLED").order("id").range(a, b)), old?.usageToday),
+    get("requests", () =>
+      allRows((a, b) =>
+        sb
+          .from("stock_requests")
+          .select("id, ref, from_location_id, to_location_id, status, note, requested_at, requested_by, lines:stock_request_lines(item_id, requested_vials, approved_vials)")
+          .or(`requested_at.gte."${since}",status.in.(PENDING,APPROVED,PARTIAL)`)
+          .order("requested_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(a, b),
+      ), old?.reqs),
+    get("stock", () => allRows((a, b) => sb.from("stock_balance").select("location_id, batch_id, qty").gt("qty", 0).order("location_id").order("batch_id").range(a, b)), old?.bal),
+    get("stock", ledger, old?.ledger),
+    get("periods", () => rows(sb.from("periods").select("period, status, closed_by, closed_at").order("period", { ascending: false })), old?.pers),
+    // audit log: RLS returns rows to administrators only
+    get("audit", () => rows(sb.from("audit_log").select("at, user_id, action, record_id, new").order("at", { ascending: false }).limit(500)), old?.auditRows),
   ]);
+  return { locs, profs, its, bats, ruls, txns, rcvs, usageToday, reqs, bal, ledger: led, pers, auditRows };
+}
+
+/**
+ * Loads the asked parts and refills the collections. `who` names the person, role and place: when it differs from the
+ * last load, or places or people changed, everything is read again.
+ */
+export async function loadLive(sb: SupabaseClient, me: { who: string; locationId: number }, parts: Iterable<Part> = ALL_PARTS) {
+  refreshToday();
+  const months = lastMonths(12);
+  const want = new Set(parts);
+  const old = kept?.who === me.who ? kept.raw : null;
+  const raw = await fetchRaw(sb, want, old, months);
+  kept = { who: me.who, raw };
+  fill(raw, me, months);
+}
+
+function fill(raw: Raw, me: { locationId: number }, months: string[]) {
+  const { locs, its, bats, bal, txns, reqs, profs, usageToday, pers, ruls, rcvs, auditRows } = raw;
+  const ledger = [...raw.ledger.values()];
 
   const locCode = new Map<number, string>(locs.map((l) => [l.id as number, String(l.id)]));
   const itemCode = new Map<number, string>(its.map((i) => [i.id as number, String(i.id)]));
@@ -281,8 +396,9 @@ export async function loadLive(sb: SupabaseClient, me: { locationId: number }) {
     if (r.location_id !== me.locationId) continue;
     const slot = byMonth.get(r.period as string);
     if (!slot) continue;
-    const q = Math.abs(r.qty as number);
-    if (r.movement === "USED") slot.used += q;
+    // signed, so a deleted or corrected document takes its amount back
+    const q = r.qty as number;
+    if (r.movement === "USED") slot.used -= q;
     else if (r.movement === "RECEIVED" || r.movement === "TRANSFER_IN") slot.received += q;
   }
   replace(
@@ -290,8 +406,6 @@ export async function loadLive(sb: SupabaseClient, me: { locationId: number }) {
     months.map((m) => ({ period: m, month: MONTHS[Number(m.slice(5)) - 1], ...byMonth.get(m)! })),
   );
 
-  // audit log: RLS returns rows to administrators only
-  const auditRows = await rows(sb.from("audit_log").select("at, user_id, action, record_id, new").order("at", { ascending: false }).limit(500));
   const locName = new Map<string, string>(locs.map((l) => [String(l.id), l.name as string]));
   const itemName = new Map<string, string>(its.map((i) => [String(i.id), i.name as string]));
   const emailOf = new Map<string, string>(profs.map((p) => [p.id as string, p.email as string]));

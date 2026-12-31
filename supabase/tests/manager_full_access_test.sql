@@ -124,31 +124,24 @@ select pg_temp.expect('receive R1: Penta L1 50 vials + BCG B1 10 vials into Regi
 select public.rpc_receive('[{"item_id":10,"lot":"L2","expiry":"2031-01-01","vials":10}]', 'WHO') as r2 \gset
 select pg_temp.expect('receive R2: Penta L2 10 vials into Region', '{"Region/L2":100}');
 
--- ---------- delete a transfer still on the way ----------
+-- ---------- delete a transfer (the receiver has it as soon as it is sent) ----------
 select public.rpc_dispatch(2, jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L1'), 'vials', 10))) as t1 \gset
-select pg_temp.expect('send T1: 10 vials L1 Region -> DCC A (in transit)', '{"Region/L1":-100}');
+select pg_temp.expect('send T1: 10 vials L1 Region -> DCC A', '{"Region/L1":-100,"DCC A/L1":100}');
 select public.rpc_txn_delete(pg_temp.txn(:'t1'), 'wrong place');
-select pg_temp.expect('delete T1 in transit: vials back at Region, DCC A untouched', '{"Region/L1":100}');
+select pg_temp.expect('delete T1: vials back at Region, off DCC A', '{"Region/L1":100,"DCC A/L1":-100}');
 select pg_temp.ok('T1 is CANCELLED and its ledger nets to zero', pg_temp.status(:'t1') = 'CANCELLED' and pg_temp.net_zero(:'t1'));
 select pg_temp.refused('delete T1 twice', format('select public.rpc_txn_delete(%s)', pg_temp.txn(:'t1')), 'ALREADY_CANCELLED');
 
 -- ---------- edit a received transfer ----------
 select public.rpc_dispatch(2, jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L1'), 'vials', 20))) as t2 \gset
-select pg_temp.expect('send T2: 20 vials L1 Region -> DCC A', '{"Region/L1":-200}');
-select pg_temp.as_user('dcc');
-select public.rpc_confirm(pg_temp.txn(:'t2'));
-select pg_temp.expect('DCC A accepts T2', '{"DCC A/L1":200}');
-select pg_temp.as_user('region');
+select pg_temp.expect('send T2: 20 vials L1 Region -> DCC A', '{"Region/L1":-200,"DCC A/L1":200}');
 select public.rpc_transfer_edit(pg_temp.txn(:'t2'), jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L1'), 'vials', 15)));
 select pg_temp.expect('edit T2 20 -> 15 vials: 50 doses back to Region, off DCC A', '{"Region/L1":50,"DCC A/L1":-50}');
 select public.rpc_transfer_edit(pg_temp.txn(:'t2'), jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L1'), 'vials', 15)), 3);
 select pg_temp.expect('edit T2 destination DCC A -> DCC B: moves from A to B only', '{"DCC A/L1":-150,"DCC B/L1":150}');
-select public.rpc_transfer_edit(pg_temp.txn(:'t2'), jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L1'), 'vials', 15)), null, false);
-select pg_temp.expect('edit T2 to not received: off DCC B, Region unchanged', '{"DCC B/L1":-150}');
-select pg_temp.ok('T2 is back in transit', pg_temp.status(:'t2') = 'DISPATCHED');
 select public.rpc_transfer_edit(pg_temp.txn(:'t2'),
   jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L1'), 'vials', 15), jsonb_build_object('batch_id', pg_temp.lot('B1'), 'vials', 2)), null, true);
-select pg_temp.expect('edit T2 received again + add 2 vials BCG', '{"DCC B/L1":150,"DCC B/B1":40,"Region/B1":-40}');
+select pg_temp.expect('edit T2: add 2 vials BCG', '{"DCC B/B1":40,"Region/B1":-40}');
 select public.rpc_transfer_edit(pg_temp.txn(:'t2'),
   jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L2'), 'vials', 10), jsonb_build_object('batch_id', pg_temp.lot('B1'), 'vials', 2)));
 select pg_temp.expect('edit T2 Penta lot L1 15 vials -> L2 10 vials, BCG kept',
@@ -173,10 +166,7 @@ select pg_temp.ok('R1 source changed', (select source from public.stock_transact
 
 -- ---------- stock that moved further down cannot be pulled back ----------
 select public.rpc_dispatch(2, jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L3'), 'vials', 10))) as t3 \gset
-select pg_temp.expect('send T3: 10 vials L3 Region -> DCC A', '{"Region/L3":-100}');
-select pg_temp.as_user('dcc');
-select public.rpc_confirm(pg_temp.txn(:'t3'));
-select pg_temp.expect('DCC A accepts T3', '{"DCC A/L3":100}');
+select pg_temp.expect('send T3: 10 vials L3 Region -> DCC A', '{"Region/L3":-100,"DCC A/L3":100}');
 select pg_temp.as_user('hf');
 select public.rpc_request_create('[{"item_id":10,"vials":5}]') as rq1 \gset
 select pg_temp.expect('HF A1 asks DCC A for 5 vials (no stock moves)', '{}');
@@ -216,9 +206,9 @@ select pg_temp.expect('Region wastes 20 doses L3', '{"Region/L3":-20}');
 select public.rpc_txn_delete(pg_temp.txn(:'w1'));
 select pg_temp.expect('delete wastage: doses back', '{"Region/L3":20}');
 select public.rpc_dispatch(3, jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L3'), 'vials', 5)), null, 2) as d1 \gset
-select pg_temp.expect('redistribute 5 vials DCC A -> DCC B', '{"DCC A/L3":-50}');
+select pg_temp.expect('redistribute 5 vials DCC A -> DCC B', '{"DCC A/L3":-50,"DCC B/L3":50}');
 select public.rpc_transfer_edit(pg_temp.txn(:'d1'), jsonb_build_array(jsonb_build_object('batch_id', pg_temp.lot('L3'), 'vials', 3)), null, true);
-select pg_temp.expect('edit redistribution to 3 vials, received', '{"DCC A/L3":20,"DCC B/L3":30}');
+select pg_temp.expect('edit redistribution to 3 vials', '{"DCC A/L3":20,"DCC B/L3":-20}');
 select public.rpc_txn_delete(pg_temp.txn(:'d1'));
 select pg_temp.expect('delete redistribution', '{"DCC A/L3":30,"DCC B/L3":-30}');
 

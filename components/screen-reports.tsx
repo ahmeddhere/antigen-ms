@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { itemCodeOf, itemDb, locCodeOf, locDb } from "@/lib/live";
 import { errText } from "@/lib/errors";
+import { allRows } from "@/lib/paging";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
 import { TODAY, antigens, childrenOf, descendantsOf, items, locById, periods, regionId, type Item } from "@/lib/model";
@@ -82,38 +83,43 @@ export default function ReportsScreen() {
   const mv = res?.key === loadKey ? res.mv : null;
   const dist = res?.key === loadKey ? res.dist : [];
   const loadErr = res?.key === loadKey ? res.err : null;
-  const [remarks, setRemarks] = useState<Record<string, string>>({});
+  // remarks of one place and month: what is saved, and what is typed over it but not saved yet
+  const remarkKey = `${placeId}|${period}`;
+  const [notes, setNotes] = useState<{ key: string; saved: Record<string, string>; typed: Record<string, string>; err: string | null } | null>(null);
+  const notesReady = notes?.key === remarkKey && !notes.err;
+  const remarkOf = (itemId: string) => (notes?.key === remarkKey ? (notes.typed[itemId] ?? notes.saved[itemId] ?? "") : "");
 
   // ledger movements + distribution for the month
   useEffect(() => {
     if (!location) return;
     let alive = true;
     const sb = supabaseBrowser();
+    type Raw = Record<string, number>;
+    const key = `${period}|${senderId}`;
+    // one row per place and item: a region passes the server's 1000 rows a call
     Promise.all([
-      sb.rpc("rpc_report_stock", { p_period: period }),
-      senderId ? sb.rpc("rpc_report_distribution", { p_period: period, p_from: locDb(senderId) }) : Promise.resolve({ data: [], error: null }),
+      allRows<Raw>((x, y) => sb.rpc("rpc_report_stock", { p_period: period }).order("location_id").order("item_id").range(x, y)),
+      senderId
+        ? allRows<Raw>((x, y) => sb.rpc("rpc_report_distribution", { p_period: period, p_from: locDb(senderId) }).order("to_location_id").order("item_id").range(x, y))
+        : [],
     ]).then(([a, b]) => {
       if (!alive) return;
-      const key = `${period}|${senderId}`;
-      if (a.error || b.error) {
-        setRes({ key, mv: [], dist: [], err: errText(t, a.error ?? b.error) });
-        return;
-      }
-      type Raw = Record<string, number>;
       const rows: Mv[] = (
-        ((a.data ?? []) as Raw[]).flatMap((r) => {
+        a.flatMap((r) => {
           const loc = locCodeOf(r.location_id);
           const item = itemCodeOf(r.item_id);
           if (!loc || !item) return [];
           return [{ loc, item, ...(Object.fromEntries(Object.keys(ZERO).map((k) => [k, Number(r[k] ?? 0)])) as Sum) }];
         })
       );
-      const sent = ((b.data ?? []) as Raw[]).flatMap((r) => {
+      const sent = b.flatMap((r) => {
         const to = locCodeOf(r.to_location_id);
         const item = itemCodeOf(r.item_id);
         return to && item ? [{ to, item, qty: Number(r.qty) }] : [];
       });
       setRes({ key, mv: rows, dist: sent, err: null });
+    }).catch((e) => {
+      if (alive) setRes({ key, mv: [], dist: [], err: errText(t, e) });
     });
     return () => {
       alive = false;
@@ -124,24 +130,31 @@ export default function ReportsScreen() {
   useEffect(() => {
     if (!placeId) return;
     let alive = true;
+    const key = `${placeId}|${period}`;
     supabaseBrowser()
       .from("report_remarks")
       .select("item_id, remark")
       .eq("period", period)
       .eq("location_id", locDb(placeId))
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (!alive) return;
+        if (error) {
+          // never an empty box over a remark that exists: keep what is there, or lock the boxes and say why
+          setNotes((n) => (n?.key === key && !n.err ? n : { key, saved: {}, typed: {}, err: errText(t, error) }));
+          return;
+        }
         const next: Record<string, string> = {};
         for (const r of (data ?? []) as { item_id: number; remark: string }[]) {
           const code = itemCodeOf(r.item_id);
           if (code) next[code] = r.remark;
         }
-        setRemarks(next);
+        // text being typed survives a reload
+        setNotes((n) => ({ key, saved: next, typed: n?.key === key ? n.typed : {}, err: null }));
       });
     return () => {
       alive = false;
     };
-  }, [placeId, period, version]);
+  }, [placeId, period, version, t]);
 
   // version: recompute after lib/live.ts refills the collections (places can be added or moved)
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -200,16 +213,39 @@ export default function ReportsScreen() {
   const loading = mv === null;
   const head = [t("col.vaccine"), t("r1.start"), t("r1.received"), t("r1.redIn"), t("r1.redOut"), t("r1.sub"), t("r1.used"), t("r1.openVial"), t("r1.vvm"), t("r1.exp"), t("r1.broken"), t("r1.balance"), t("r1.dcc"), t("r1.hf"), t("r1.perVial"), t("r1.vials"), t("r1.remark")];
 
-  async function saveRemark(itemId: string, text: string) {
-    const { error } = await supabaseBrowser().rpc("rpc_remark_save", {
-      p_location: locDb(placeId), p_item: itemDb(itemId), p_period: period, p_remark: text,
-    });
-    if (error) toast.error(errText(t, error));
-    else toast.success(t("rep.remarkSaved"));
+  const typeRemark = (itemId: string, text: string) => setNotes((n) => n && { ...n, typed: { ...n.typed, [itemId]: text } });
+
+  /** saves a remark when it differs from the saved one */
+  async function saveRemark(itemId: string) {
+    const typed = notesReady ? notes.typed[itemId] : undefined;
+    if (typed === undefined) return;
+    const text = typed.trim();
+    const key = remarkKey;
+    // done typing: the saved text shows again, unless something new was typed meanwhile
+    const settle = (saved?: string) =>
+      setNotes((n) => {
+        if (n?.key !== key) return n;
+        const rest = { ...n.typed };
+        if (rest[itemId] === typed) delete rest[itemId];
+        return { ...n, typed: rest, saved: saved === undefined ? n.saved : { ...n.saved, [itemId]: saved } };
+      });
+    if (text === (notes?.saved[itemId] ?? "")) return settle();
+    let error: Parameters<typeof errText>[1];
+    try {
+      ({ error } = await supabaseBrowser().rpc("rpc_remark_save", {
+        p_location: locDb(placeId), p_item: itemDb(itemId), p_period: period, p_remark: text,
+      }));
+    } catch (e) {
+      error = { message: e instanceof Error ? e.message : String(e) };
+    }
+    // not saved: the typed text stays in the box
+    if (error) return toast.error(errText(t, error));
+    settle(text);
+    toast.success(t("rep.remarkSaved"));
   }
 
   function exportCsv() {
-    if (rep === "r1") download(`R1-${placeName}-${period}.csv`, [head, ...r1.map((r) => [r.item.name, r.start, r.received, r.redIn, r.redOut, r.sub, r.used, r.openVial, r.wVvm, r.wExp, r.wBroken, r.balance, r.dcc, r.hf, r.item.packSize, Math.floor(r.balance / r.item.packSize), remarks[r.item.id] ?? ""])]);
+    if (rep === "r1") download(`R1-${placeName}-${period}.csv`, [head, ...r1.map((r) => [r.item.name, r.start, r.received, r.redIn, r.redOut, r.sub, r.used, r.openVial, r.wVvm, r.wExp, r.wBroken, r.balance, r.dcc, r.hf, r.item.packSize, Math.floor(r.balance / r.item.packSize), remarkOf(r.item.id)])]);
     if (rep === "r2") download(`R2-${scopeName}-${period}.csv`, [[t("col.vaccine"), t("r1.start"), t("r1.received"), t("r1.used"), t("r1.wastage"), t("r1.balance")], ...r2.map((r) => [r.item.name, r.start, r.received, r.used, r.wasted, r.balance])]);
     if (rep === "r3") download(`R3-distribution-${period}.csv`, [[t("col.dcc"), ...antigens.map((a) => a.name)], ...r3.map((x) => [x.d.name, ...x.v])]);
     if (rep === "r4") download(`R4-logistics-${period}.csv`, [[t("col.item"), t("r1.start"), t("r1.received"), t("r1.used"), t("r1.balance")], ...r4.map((l) => [l.it.name, l.start, l.received, l.used, l.closing])]);
@@ -233,6 +269,7 @@ export default function ReportsScreen() {
         actions={can("report.export") ? <Button variant="outline" onClick={exportCsv} disabled={loading}><Download /> {t("rep.export")}</Button> : undefined}
       />
       {loadErr && <p className="mb-4 text-sm text-destructive">{loadErr}</p>}
+      {rep === "r1" && notes?.key === remarkKey && notes.err && <p className="mb-4 text-sm text-destructive" role="alert">{t("rep.remarksFailed")} {notes.err}</p>}
       <Tabs value={rep} onValueChange={(v) => setRep(v as R)}>
         <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
@@ -290,10 +327,10 @@ export default function ReportsScreen() {
                     <td className={td}>{num(Math.floor(r.balance / r.item.packSize))}</td>
                     <td className="py-1.5 pr-6 pl-3">
                       <Input
-                        value={remarks[r.item.id] ?? ""}
-                        onChange={(e) => setRemarks((x) => ({ ...x, [r.item.id]: e.target.value }))}
-                        onBlur={(e) => void saveRemark(r.item.id, e.target.value)}
-                        disabled={status !== "OPEN"}
+                        value={remarkOf(r.item.id)}
+                        onChange={(e) => typeRemark(r.item.id, e.target.value)}
+                        onBlur={() => void saveRemark(r.item.id)}
+                        disabled={status !== "OPEN" || !notesReady}
                         aria-label={`${t("r1.remark")} ${r.item.name}`}
                         className="h-8 w-44 border-transparent bg-transparent shadow-none hover:border-input focus-visible:border-ring"
                       />

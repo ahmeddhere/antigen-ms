@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronRight, Loader2, PackageSearch, Search, Trash } from "@/components/icons";
 import { toast } from "sonner";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { STOCK_PARTS } from "@/lib/live";
 import { errText } from "@/lib/errors";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
@@ -171,7 +172,7 @@ function WastageDialog({ lot, onClose }: { lot: Lot; onClose: () => void }) {
     if (error) return toast.error(errText(t, error));
     toast.success(t("waste.done", { n: num(vials * it.packSize), item: it.name, reason: t(`reason.${reason}`) }));
     onClose();
-    await reload();
+    await reload(STOCK_PARTS);
   }
 
   return (

@@ -73,7 +73,7 @@ CHECK/trigger: DCC → Region · HF → DCC · Gov hospital → Region · Privat
 
 `app.has_perm(code)` = `app.role_perms(role)` oo kaliya (qof gaar ah looma beddelo).
 
-**Login (email):** Supabase Auth email + password. Public sign-up = dami; Admin ayaa sameeya user-ka (server action, service_role: `auth.admin.createUser({ email, password, email_confirm: true })`) + `profiles` row. Email beddel = `auth.users.email` iyo `profiles.email` isla mar. Password illoobay = Admin reset.
+**Login (email):** Supabase Auth email + password. Public sign-up = dami; Admin ayaa sameeya user-ka (server action, service_role: `auth.admin.createUser({ email, password, email_confirm: true })`) + `profiles` row. Email beddel = `auth.users.email` iyo `profiles.email` isla mar, `/api/admin/users` oo kaliya (trigger `guard_auth_email` ayaa diida beddel kale). Password illoobay = Admin reset.
 
 #### 3. `items`
 | Column | Type | Xeer |
@@ -201,7 +201,7 @@ Invariant (pg_cron habeen kasta): `SUM(ledger.qty) = balance.qty` (location × b
 | period (text PK `2026-11`) | status enum `OPEN · CLOSED` | closed_by · closed_at |
 |---|---|---|
 
-Bil CLOSED → `app.stock_post()` wuu diidaa (`PERIOD_CLOSED`).
+Bil CLOSED → `app.stock_post()` wuu diidaa (`PERIOD_CLOSED`), bishaas iyo bil kasta oo ka horreysa. Si bil hore loo saxo, maamuluhu ha dib u furo bishaas iyo bilaha xiran ee ka dambeeya.
 
 #### 15. `report_remarks`
 | location_id · item_id · period | PK | remark text |
@@ -257,6 +257,14 @@ Tusaale usage: BCG good 52, open vial 8 → vials 3 → ledger −52 USED, −8 
 | DCC balance · All HF balance | `stock_balance` |
 
 Government hospital = saf gooni ah sida degmo. Private hospital = gudaha DCC-giisa.
+
+### Xeerarka kaydka (migration `20261231000022`)
+
+- Lot wuu dhacay **maalinta dhicitaankiisa** laga bilaabo, meel kasta.
+- Isticmaal: khasaaraha "Dhacay" wuxuu ka baxaa lot-yada dhacay oo kaliya; inta kale lot-yada aan dhicin (`app.usage_take`).
+- Maalin hore kaydkeedu kama hooseeyo eber (`app.guard_past`, `NOT_IN_STOCK_THEN`).
+- Dirista codsi: kama badna inta la ansixiyay (`OVER_APPROVED`). Isla dirista oo laba jeer la riixo (`p_batch_ref`) hal mar ayaa la tiriyaa.
+- Alaab la isticmaalay lama dami karo (`ITEM_USED`).
 
 ---
 

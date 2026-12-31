@@ -65,6 +65,13 @@
   --elev-raised: 0 2px 6px rgba(15, 28, 56, 0.06), 0 22px 44px -18px rgba(15, 28, 56, 0.5);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* motion scale: use these, not literal times */
+  --duration-instant: 50ms;
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
 }
 
 .dark {
@@ -236,14 +243,14 @@
 [data-slot="sidebar-menu-button"][data-size="lg"] > :not(:first-child),
 [data-slot="sidebar-group-label"],
 [data-slot="sidebar-menu-badge"] {
-  transition: opacity 200ms var(--ease-out) 70ms;
+  transition: opacity var(--duration-fast) var(--ease-out) var(--duration-micro);
 }
 [data-collapsible="icon"] [data-slot="sidebar-menu-button"] > span:last-child,
 [data-collapsible="icon"] [data-slot="sidebar-menu-button"][data-size="lg"] > :not(:first-child),
 [data-collapsible="icon"] [data-slot="sidebar-group-label"],
 [data-collapsible="icon"] [data-slot="sidebar-menu-badge"] {
   opacity: 0;
-  transition-duration: 120ms;
+  transition-duration: var(--duration-quick);
   transition-delay: 0ms;
 }
 
@@ -325,18 +332,42 @@ html,
   left: 0;
   border-radius: 9999px;
   pointer-events: none;
-  transition: transform 0.35s var(--ease-drawer), width 0.35s var(--ease-drawer), height 0.35s var(--ease-drawer), opacity 0.15s ease-out;
+  transition: transform var(--duration-medium) var(--ease-drawer), width var(--duration-medium) var(--ease-drawer), height var(--duration-medium) var(--ease-drawer), opacity var(--duration-quick) ease-out;
 }
 /* a new page or tab rises in; [data-moved] is set after the first change, so opening the app stays still */
 [data-moved] .swap-in {
-  animation: swap-in 0.28s var(--ease-out);
+  animation: swap-in var(--duration-fast) var(--ease-out);
 }
 [data-slot="tabs"][data-moved] > [data-slot="tabs-content"][data-state="active"] {
-  animation: swap-in 0.22s var(--ease-out);
+  animation: swap-in var(--duration-fast) var(--ease-out);
 }
 /* rows of a branch the user opened */
 .row-in {
-  animation: row-in 0.2s ease-out;
+  animation: row-in var(--duration-fast) ease-out;
+}
+/* tooltip: opens from its trigger side, closes almost at once */
+[data-slot="tooltip-content"] {
+  --tw-enter-opacity: 0;
+  --tw-enter-scale: 0.98;
+  --tw-exit-opacity: 0;
+  --tw-exit-scale: 0.98;
+  transform-origin: var(--radix-tooltip-content-transform-origin);
+  animation: enter var(--duration-quick) var(--ease-out);
+}
+[data-slot="tooltip-content"][data-side="top"] {
+  --tw-enter-translate-y: 0.5rem;
+}
+[data-slot="tooltip-content"][data-side="bottom"] {
+  --tw-enter-translate-y: -0.5rem;
+}
+[data-slot="tooltip-content"][data-side="left"] {
+  --tw-enter-translate-x: 0.5rem;
+}
+[data-slot="tooltip-content"][data-side="right"] {
+  --tw-enter-translate-x: -0.5rem;
+}
+[data-slot="tooltip-content"][data-state="closed"] {
+  animation: exit var(--duration-instant) var(--ease-out);
 }
 @keyframes swap-in {
   from {
@@ -399,6 +430,7 @@ html,
     height: 2rem;
     border-radius: 11px;
     color: #dfe8fb;
+    transition: color var(--duration-quick) var(--ease-out);
     background: linear-gradient(145deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.06));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
   }
@@ -427,7 +459,7 @@ html,
     text-align: left;
     background: var(--card);
     box-shadow: inset 0 0 0 1px var(--rim), var(--elev-card);
-    transition: transform 0.35s var(--ease-out), box-shadow 0.25s;
+    transition: transform var(--duration-medium) var(--ease-out), box-shadow var(--duration-fast);
   }
   /* mouse only: on touch the lift would stay on after a tap */
   @media (hover: hover) {
@@ -509,7 +541,7 @@ html,
     width: min(72px, 68%);
     border-radius: 12px 12px 0 0;
     background: var(--mark);
-    transition: height 0.4s var(--ease-drawer), background-color 0.2s ease-out;
+    transition: height var(--duration-slow) var(--ease-drawer), background-color var(--duration-fast) ease-out;
   }
   .rank-dot {
     position: absolute;
@@ -547,7 +579,7 @@ html,
   [data-moved] .swap-in,
   [data-slot="tabs"][data-moved] > [data-slot="tabs-content"][data-state="active"],
   .row-in {
-    animation: row-in 0.18s ease-out !important;
+    animation: row-in var(--duration-quick) ease-out !important;
   }
   [data-slot$="-content"][data-state]:not([data-slot="tabs-content"]),
   [data-slot$="-overlay"][data-state] {
@@ -559,6 +591,6 @@ html,
     --tw-enter-translate-y: 0 !important;
     --tw-exit-translate-x: 0 !important;
     --tw-exit-translate-y: 0 !important;
-    animation-duration: 0.15s !important;
+    animation-duration: var(--duration-quick) !important;
   }
 }

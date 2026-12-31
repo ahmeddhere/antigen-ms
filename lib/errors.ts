@@ -31,6 +31,25 @@ export function errorCode(error: DbError): string {
   return "UNKNOWN";
 }
 
+/**
+ * true when a write may have gone through although no answer came back (connection lost, server error): the same
+ * write can be sent again with the same reference; the database counts it once.
+ */
+export const maybeDone = (error: DbError) => ["NETWORK", "UNKNOWN"].includes(errorCode(error));
+
+/** codes whose detail names the item, lot or document: {name} in the text */
+const NAMED = ["ALREADY_SENT", "OVER_APPROVED", "ITEM_USED", "NOT_IN_STOCK_THEN", "NOT_ENOUGH_EXPIRED"];
+function detailName(details: string | null | undefined): string {
+  if (!details) return "";
+  try {
+    const d = JSON.parse(details) as { item_id?: number; batch_id?: number };
+    const id = d.item_id != null ? String(d.item_id) : d.batch_id != null ? batchById(String(d.batch_id)).itemId : "";
+    return id ? itemById(id).name : "";
+  } catch {
+    return details; // plain text: a name or a reference
+  }
+}
+
 /** INSUFFICIENT_STOCK carries what was short in its detail: name the item and the numbers */
 function stockDetail(t: T, details: string | null | undefined): string | null {
   if (!details) return null;
@@ -57,7 +76,7 @@ export function errText(t: T, error: DbError) {
     if (detail) return detail;
   }
   const key = `err.${code}`;
-  const text = t(key);
+  const text = NAMED.includes(code) ? t(key, { name: detailName(error?.details) }).trim() : t(key);
   if (text !== key) return text;
   // an unexpected error is logged for whoever is debugging; the user still gets a sentence
   if (error) console.error("Unmapped server error", error);
