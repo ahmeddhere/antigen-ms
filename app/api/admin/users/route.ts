@@ -1,5 +1,5 @@
 // Account operations that need the Supabase Auth admin API: create, change email, set password, delete.
-// Administrators and the region store only. Profile fields (name, role, place, permissions, active) use rpc_profile_update.
+// Administrators and the region store only. A deactivated account is also banned in Auth. Profile fields (name, role, place, permissions, active) use rpc_profile_update.
 import { NextResponse } from "next/server";
 import { callerAdmin, supabaseService } from "@/lib/supabase/admin";
 
@@ -10,6 +10,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PHONE_RE = /^\+?[0-9 ()-]{6,20}$/;
 // bcrypt reads at most 72 bytes; a longer password would be cut without telling anyone
 const PASSWORD_MAX = 72;
+// an inactive profile cannot sign in or refresh its session (100 years, "none" lifts it)
+const banFor = (active: boolean) => (active ? "none" : "876000h");
 
 const fail = (code: string, status = 400, detail?: string) => NextResponse.json({ code, detail }, { status });
 
@@ -71,6 +73,7 @@ export async function POST(request: Request) {
     email,
     password,
     email_confirm: true,
+    ban_duration: banFor(b.is_active !== false),
     user_metadata: { full_name: fullName },
   });
   if (error || !created.user) return fail(error?.message?.toLowerCase().includes("already") ? "EMAIL_TAKEN" : "AUTH_ERROR", 400, error?.message);
@@ -93,7 +96,7 @@ export async function POST(request: Request) {
   return NextResponse.json({ id: created.user.id });
 }
 
-/** change email and/or set a new password */
+/** change email, set a new password and/or (sync_access) make the Auth ban follow the profile's active flag */
 export async function PATCH(request: Request) {
   const me = await guard(request);
   if ("error" in me) return fail(me.error, me.status);
@@ -102,7 +105,7 @@ export async function PATCH(request: Request) {
   const id = String(b?.id ?? "");
   if (!UUID_RE.test(id)) return fail("NOT_FOUND", 404);
   const sb = supabaseService();
-  const changes: { email?: string; password?: string; email_confirm?: boolean } = {};
+  const changes: { email?: string; password?: string; email_confirm?: boolean; ban_duration?: string } = {};
 
   if (b?.email !== undefined) {
     const email = String(b.email).trim().toLowerCase();
@@ -115,21 +118,34 @@ export async function PATCH(request: Request) {
     if (pw.length < 8 || new TextEncoder().encode(pw).length > PASSWORD_MAX) return fail("WEAK_PASSWORD");
     changes.password = String(b.password);
   }
-  if (!changes.email && !changes.password) return fail("NOTHING_TO_CHANGE");
+  const syncAccess = b?.sync_access === true;
+  if (!changes.email && !changes.password && !syncAccess) return fail("NOTHING_TO_CHANGE");
 
-  const { data: prof, error: findErr } = await sb.from("profiles").select("email").eq("id", id).maybeSingle();
+  const { data: prof, error: findErr } = await sb.from("profiles").select("email, is_active").eq("id", id).maybeSingle();
   if (findErr) return fail("PROFILE_ERROR", 500, findErr.message);
   if (!prof) return fail("NOT_FOUND", 404);
-  if (changes.email && changes.email === prof.email && !changes.password) return fail("NOTHING_TO_CHANGE");
+  if (changes.email && changes.email === prof.email && !changes.password && !syncAccess) return fail("NOTHING_TO_CHANGE");
 
-  const { error } = await sb.auth.admin.updateUserById(id, changes);
-  if (error) return fail(error.message.toLowerCase().includes("already") ? "EMAIL_TAKEN" : "AUTH_ERROR", 400, error.message);
-  if (changes.email) {
-    // the sign-in email changed: the profile must say the same, or the screens show the old address
-    const { error: pErr } = await sb.from("profiles").update({ email: changes.email }).eq("id", id);
+  // the value comes from the database, never from the request
+  if (syncAccess) changes.ban_duration = banFor(prof.is_active);
+
+  // The profile goes first: the database refuses an Auth email that differs from it (app.guard_auth_email).
+  const newEmail = changes.email && changes.email !== prof.email ? changes.email : null;
+  if (newEmail) {
+    const { error: pErr } = await sb.from("profiles").update({ email: newEmail }).eq("id", id);
     if (pErr) return fail(pErr.code === "23505" ? "EMAIL_TAKEN" : "PROFILE_ERROR", 400, pErr.message);
   }
-  await audit(me.id, changes.password ? "user.password_reset" : "user.email", id, changes.email ? { email: changes.email } : null);
+  const { error } = await sb.auth.admin.updateUserById(id, changes);
+  if (error) {
+    if (newEmail) {
+      // keep both the same: the sign-in email did not change, so the profile goes back
+      const { error: undoErr } = await sb.from("profiles").update({ email: prof.email }).eq("id", id);
+      if (undoErr) console.error("profile email could not be put back:", undoErr.message);
+    }
+    return fail(error.message.toLowerCase().includes("already") ? "EMAIL_TAKEN" : "AUTH_ERROR", 400, error.message);
+  }
+  // rpc_profile_update already logged the active flag itself
+  if (changes.email || changes.password) await audit(me.id, changes.password ? "user.password_reset" : "user.email", id, changes.email ? { email: changes.email } : null);
   return NextResponse.json({ ok: true });
 }
 

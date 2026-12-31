@@ -6,8 +6,9 @@ import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /**
- * Expiry indicator: a coloured dot that tracks shelf life.
- * Stage 1 green, 2 yellow-green (usable), 3 orange (use first), 4 red (discard).
+ * Expiry indicator: a coloured dot that tracks shelf life. It knows only the expiry date, nothing about heat, so the
+ * screen never calls it a stage: that word belongs to the vaccine vial monitor on the vial itself.
+ * Level 1 green, 2 yellow-green (usable), 3 orange (use first), 4 red (discard).
  */
 export function vvmStage(days: number) {
   if (days <= 0) return 4;
@@ -16,7 +17,7 @@ export function vvmStage(days: number) {
   return 1;
 }
 
-export function VVM({ expiry, showText = true, className }: { expiry: string; showText?: boolean; className?: string }) {
+export function VVM({ expiry, className }: { expiry: string; className?: string }) {
   const { t } = useT();
   const days = daysUntil(expiry);
   if (expiry === NO_EXPIRY) return <span className={cn("text-sm text-muted-foreground", className)}>—</span>;
@@ -31,20 +32,18 @@ export function VVM({ expiry, showText = true, className }: { expiry: string; sh
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden className="shrink-0">
             <circle cx="5" cy="5" r="5" fill={dot} />
           </svg>
-          {showText && (
-            <span
-              className={cn(
-                "text-sm whitespace-nowrap tabular",
-                stage === 4 ? "font-medium text-destructive" : stage === 3 ? "font-medium text-warning" : "text-foreground",
-              )}
-            >
-              {label}
-            </span>
-          )}
+          <span
+            className={cn(
+              "text-sm whitespace-nowrap tabular",
+              stage === 4 ? "font-medium text-destructive" : stage === 3 ? "font-medium text-warning" : "text-foreground",
+            )}
+          >
+            {label}
+          </span>
         </span>
       </TooltipTrigger>
       <TooltipContent>
-        {t("vvm.stage")} {stage} · {date(expiry)}
+        {date(expiry)} · {days <= 0 ? t("vvm.expired") : t("vvm.days", { n: days })}
       </TooltipContent>
     </Tooltip>
   );

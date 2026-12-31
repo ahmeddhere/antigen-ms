@@ -2,14 +2,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, Check, CheckCircle2, ClipboardList, CloudOff, Loader2, Lock, Pencil, Plus, Save, Trash2 } from "@/components/icons";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { itemDb, locDb } from "@/lib/live";
+import { STOCK_PARTS, itemDb, locDb } from "@/lib/live";
 import { errText, thrownText } from "@/lib/errors";
 import { toast } from "sonner";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
 import { lotsOf } from "@/lib/data";
 import { readStored, useOnline, writeStored } from "@/lib/store";
-import { TODAY, childrenOf, facilitiesMissingUsage, followTotals, isTiedDiluent, itemById, items, locById, type Item, type Location } from "@/lib/model";
+import { TODAY, childrenOf, dayChanged, facilitiesMissingUsage, followTotals, isTiedDiluent, itemById, items, locById, type Item, type Location } from "@/lib/model";
 import { date, num } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -35,7 +35,8 @@ export default function UsageScreen() {
   const { location, can } = useSession();
   const { t } = useT();
   if (!location) return null;
-  if (location.level === "FACILITY") return <UsageForm facility={location} />;
+  // key: after midnight a new day starts with its own form (the numbers typed before stay in that day's draft)
+  if (location.level === "FACILITY") return <UsageForm key={TODAY} facility={location} />;
   // a DCC also uses vaccines from its own store and enters that usage every day
   const own = location.level === "DCC" && can("usage.create");
 
@@ -48,7 +49,7 @@ export default function UsageScreen() {
           <TabsTrigger value="today">{t("use.tabToday")}</TabsTrigger>
           <TabsTrigger value="late">{t("use.tabLate")}</TabsTrigger>
         </TabsList>
-        {own && <TabsContent value="mine"><UsageForm facility={location} embedded /></TabsContent>}
+        {own && <TabsContent value="mine"><UsageForm key={TODAY} facility={location} embedded /></TabsContent>}
         <TabsContent value="today"><TodayAcross root={location} /></TabsContent>
         <TabsContent value="late"><LateEntry dcc={location} /></TabsContent>
       </Tabs>
@@ -56,11 +57,15 @@ export default function UsageScreen() {
   );
 }
 
-function TodayAcross({ root }: { root: Location }) {
-  const { t } = useT();
-  const facilities = (root.level === "REGION" ? childrenOf(root.id).flatMap((c) => (c.level === "DCC" ? childrenOf(c.id) : [c])) : childrenOf(root.id)).filter(
+/** the active facilities a DCC or the region looks after */
+const facilitiesUnder = (root: Location) =>
+  (root.level === "REGION" ? childrenOf(root.id).flatMap((c) => (c.level === "DCC" ? childrenOf(c.id) : [c])) : childrenOf(root.id)).filter(
     (f) => f.level === "FACILITY" && f.active,
   );
+
+function TodayAcross({ root }: { root: Location }) {
+  const { t } = useT();
+  const facilities = facilitiesUnder(root);
   const { filters, setFilters, pass } = useFilters();
   const missing = facilities.filter((f) => facilitiesMissingUsage.includes(f.id));
   const done = facilities.length - missing.length;
@@ -114,15 +119,17 @@ function TodayAcross({ root }: { root: Location }) {
 function LateEntry({ dcc }: { dcc: Location }) {
   const { t } = useT();
   const { can, version: dataVersion } = useSession();
-  const facilities = childrenOf(dcc.id).filter((f) => f.level === "FACILITY" && f.active);
+  const facilities = facilitiesUnder(dcc);
   const [fid, setFid] = useState(facilities.length === 1 ? facilities[0].id : "");
   const [day, setDay] = useState("");
   // today and the 30 days before it (Mogadishu), newest first
   const allDays = useMemo(() => {
     const base = Date.parse(TODAY);
     return Array.from({ length: 31 }, (_, i) => new Date(base - i * 86_400_000).toISOString().slice(0, 10));
-  }, []);
-  // months already closed: the database rejects usage in them, so they are not offered
+    // dataVersion: TODAY moves on with a data load
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataVersion]);
+  // months already closed: the database rejects usage in them and in every month before, so those days are not offered
   const [closed, setClosed] = useState<string[] | null>(null);
   // days that already have usage for the chosen facility
   const [entered, setEntered] = useState<Set<string> | null>(null);
@@ -146,7 +153,7 @@ function LateEntry({ dcc }: { dcc: Location }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataVersion]);
 
-  const days = useMemo(() => (closed ? allDays.filter((d) => !closed.includes(d.slice(0, 7))) : []), [allDays, closed]);
+  const days = useMemo(() => (closed ? allDays.filter((d) => !closed.some((p) => p >= d.slice(0, 7))) : []), [allDays, closed]);
 
   useEffect(() => {
     if (!fid || !days.length) return;
@@ -315,7 +322,9 @@ function UsageForm({
   const late = !!lateDate;
   const draftKey = `epi.usage.${facility.id}.${day}`;
   const lots = lotsOf(facility.id);
-  const stockFor = (itemId: string) => lots.filter((l) => l.itemId === itemId).reduce((s, l) => s + l.doses, 0);
+  // expired waste comes from expired lots, everything else from lots in date on that day (as in app.usage_take)
+  const stockFor = (itemId: string, expired: boolean) =>
+    lots.filter((l) => l.itemId === itemId && l.expiry <= day === expired).reduce((s, l) => s + l.doses, 0);
 
   // Rendered only after the session hydrates on the client, so reading the draft here is safe.
   const [rows, setRows] = useState<Record<string, Row>>(() => {
@@ -413,10 +422,12 @@ function UsageForm({
         const wasted = WASTE.reduce((s, k) => s + (r[k] ?? 0), 0);
         const total = r.good + wasted;
         // a correction replaces the saved usage, so what it took counts as available again
-        const back = saved?.rows[it.id] ? saved.rows[it.id].good + WASTE.reduce((s, k) => s + (saved.rows[it.id][k] ?? 0), 0) : 0;
-        const stock = stockFor(it.id) + back;
+        const was = saved?.rows[it.id] ?? blank;
+        const stock = stockFor(it.id, false) + was.good + was.openVial + was.vvm + was.broken;
+        const stockExp = stockFor(it.id, true) + was.expired;
+        const overExp = r.expired > stockExp;
         return {
-          it, r, wasted, total, vials: opened(it, r), stock, over: total > stock,
+          it, r, wasted, total, vials: opened(it, r), stock, stockExp, overExp, over: overExp || total - r.expired > stock,
           follow: follow && { from: follow.from.map((x) => itemById(x).name).join(", "), changed: !!input.fx },
         };
       };
@@ -426,7 +437,7 @@ function UsageForm({
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, picked, facility.id, saved],
+    [rows, picked, facility.id, saved, dataVersion],
   );
 
   const lines = calc.filter((c) => c.total > 0);
@@ -454,6 +465,12 @@ function UsageForm({
       // the numbers stay in the draft on this phone; nothing is lost
       toast.warning(t("use.offlineHold"));
       setStep("form");
+      return;
+    }
+    if (!lateDate && dayChanged()) {
+      // midnight passed while the form was open: these numbers belong to yesterday, never save them as today's
+      toast.warning(t("use.newDay"), { duration: 15000 });
+      await reload();
       return;
     }
     setBusy(true);
@@ -495,7 +512,7 @@ function UsageForm({
             : t("use.saved"),
     );
     // reload stock everywhere; this screen then reads the saved usage back from the database
-    await reload();
+    await reload(STOCK_PARTS);
     onSaved?.();
   }
 
@@ -620,13 +637,13 @@ function UsageForm({
                               <div className="min-w-0">
                                 <ItemPick value={id} taken={taken} onChange={(v) => pickAt(i, v)} />
                                 <p className={cn("mt-1 truncate text-xs tabular", c.stock === 0 ? "text-warning" : "text-muted-foreground")}>
-                                  {t("use.inStock", { n: num(c.stock) })}{c.vials > 0 ? ` · ${t("use.vialsOpened", { n: c.vials })}` : ""}
+                                  {t("use.inStock", { n: num(c.stock) })}{c.stockExp > 0 ? ` · ${t("use.inStockExp", { n: num(c.stockExp) })}` : ""}{c.vials > 0 ? ` · ${t("use.vialsOpened", { n: c.vials })}` : ""}
                                 </p>
                               </div>
                               <RemoveBtn className="md:order-last" onClick={() => removeAt(i)} />
                               <UsageNumbers c={c} onChange={(k, v) => update(c.it.id, k, v)} />
                             </div>
-                            {c.over && <p className="mt-1.5 text-xs text-destructive" role="alert">{t("use.overStock", { n: num(c.stock) })}</p>}
+                            {c.over && <p className="mt-1.5 text-xs text-destructive" role="alert">{c.overExp ? t("use.overExpired", { n: num(c.stockExp) }) : t("use.overStock", { n: num(c.stock) })}</p>}
                           </li>
                         ));
                     })}
@@ -639,7 +656,7 @@ function UsageForm({
                           <div className="min-w-0 pl-3">
                             <p className="truncate text-sm font-medium">{c.it.name}</p>
                             <p className={cn("truncate text-xs", c.stock === 0 ? "text-warning" : "text-muted-foreground")}>
-                              {t("follow.with", { items: c.follow!.from })} · {t("use.inStock", { n: num(c.stock) })}
+                              {t("follow.with", { items: c.follow!.from })} · {t("use.inStock", { n: num(c.stock) })}{c.stockExp > 0 ? ` · ${t("use.inStockExp", { n: num(c.stockExp) })}` : ""}
                               {c.follow!.changed && (
                                 <button type="button" className="ml-1.5 text-brand hover:underline" onClick={() => unfix(c.it.id)}>
                                   {t("follow.changed")} · ↺
@@ -650,7 +667,7 @@ function UsageForm({
                           <span className="md:order-last" />
                           <UsageNumbers c={c} onChange={(k, v) => (k === "good" ? fixGood(c.it.id, v) : update(c.it.id, k, v))} />
                         </div>
-                        {c.over && <p className="mt-1.5 text-xs text-destructive" role="alert">{t("use.overStock", { n: num(c.stock) })}</p>}
+                        {c.over && <p className="mt-1.5 text-xs text-destructive" role="alert">{c.overExp ? t("use.overExpired", { n: num(c.stockExp) }) : t("use.overStock", { n: num(c.stock) })}</p>}
                       </li>
                     ))}
                   </ul>

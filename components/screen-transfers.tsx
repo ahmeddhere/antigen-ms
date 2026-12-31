@@ -4,8 +4,8 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowRightLeft, Check, Inbox, Loader2, PackageCheck, Pencil, Plus, Search, Send, Trash2, X } from "@/components/icons";
 import { toast } from "sonner";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { itemDb, locDb } from "@/lib/live";
-import { errText, thrownText } from "@/lib/errors";
+import { STOCK_PARTS, itemDb, locDb } from "@/lib/live";
+import { errText, maybeDone, thrownText } from "@/lib/errors";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
 import {
@@ -211,25 +211,32 @@ function ReviewDialog({ req, onClose, onDecide }: { req: StockRequest; onClose: 
   );
   const followVials = (id: string) => fixed[id] ?? suggested.get(id)?.packs ?? 0;
   const extra = shownFollow.map(([id]) => ({ item_id: itemDb(id), vials: followVials(id) })).filter((x) => x.vials > 0);
-  const haveVials = (itemId: string) => Math.floor(lotsOf(location!.id).filter((x) => x.itemId === itemId && daysUntil(x.expiry) >= 0).reduce((s, x) => s + x.doses, 0) / itemById(itemId).packSize);
+  const haveVials = (itemId: string) => Math.floor(lotsOf(location!.id).filter((x) => x.itemId === itemId && daysUntil(x.expiry) > 0).reduce((s, x) => s + x.doses, 0) / itemById(itemId).packSize);
   const followOver = shownFollow.some(([id]) => followVials(id) > haveVials(id));
   const mainOver = req.lines.some((l, i) => approved[i] > haveVials(l.itemId));
   const noneApproved = approved.every((a) => a === 0);
   // reject only marks the request; approve also sends the stock and adds it to the requester's store
   const decide = async (reject: boolean) => {
     setBusy(true);
-    const sb = supabaseBrowser();
-    const { data, error } = reject
-      ? await sb.rpc("rpc_request_decide", { p_request: Number(req.id), p_lines: lines, p_reject: true })
-      : await sb.rpc("rpc_request_approve_send", { p_request: Number(req.id), p_lines: lines, p_extra: extra });
+    let data: unknown;
+    let error: Parameters<typeof errText>[1];
+    try {
+      const sb = supabaseBrowser();
+      ({ data, error } = reject
+        ? await sb.rpc("rpc_request_decide", { p_request: Number(req.id), p_lines: lines, p_reject: true })
+        : await sb.rpc("rpc_request_approve_send", { p_request: Number(req.id), p_lines: lines, p_extra: extra }));
+    } catch (e) {
+      setBusy(false);
+      return toast.error(thrownText(t, e));
+    }
     setBusy(false);
     if (error) return toast.error(errText(t, error));
     if (!reject) toast.success(t("rq.sentDone", { ref: String(data), place: locById(req.fromId).name }));
     onDecide(reject ? "REJECTED" : "DISPATCHED");
-    await reload();
+    await reload(STOCK_PARTS);
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("rq.reviewTitle", { place: locById(req.fromId).name })}</DialogTitle>
@@ -375,7 +382,7 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
               setLines([{ itemId: "", vials: 0 }]);
               setNote("");
               onClose();
-              await reload();
+              await reload(STOCK_PARTS);
             }}
           >
             {busy && <Loader2 className="animate-spin" />}
@@ -519,6 +526,8 @@ function SendForm({ onDone }: { onDone?: () => void }) {
   const [fromId, setFromId] = useState("");
   const [requestId, setRequestId] = useState("");
   const [lines, setLines] = useState<SendLine[]>([]);
+  // one reference per send: pressed again after a lost answer, the database counts it once
+  const [sendRef, setSendRef] = useState(() => crypto.randomUUID());
   if (!location) return null;
 
   const sourceId = mode === "redist" ? fromId : location.id;
@@ -577,14 +586,25 @@ function SendForm({ onDone }: { onDone?: () => void }) {
   const perLot = new Map<string, number>();
   filledLines.forEach((l) => l.batchId && perLot.set(l.batchId, (perLot.get(l.batchId) ?? 0) + l.vials));
   const lotOver = (l: SendLine) => !!l.batchId && (perLot.get(l.batchId) ?? 0) > available(l);
-  const lotExpired = (l: SendLine) => !!l.batchId && daysUntil(batchById(l.batchId).expiry) < 0;
+  const lotExpired = (l: SendLine) => !!l.batchId && daysUntil(batchById(l.batchId).expiry) <= 0;
+  // against a request: up to the approved vials of each item, and no vaccine that was not asked for
+  const request = mode === "normal" ? approvedReqs.find((r) => r.id === requestId) : undefined;
+  const asked = (l: SendLine) => request?.lines.find((x) => x.itemId === l.itemId);
+  const sumOfItem = (itemId: string) => filledLines.filter((l) => l.itemId === itemId).reduce((s, l) => s + l.vials, 0);
+  const requestError = (l: SendLine) => {
+    if (!request) return null;
+    const line = asked(l);
+    if (!line) return itemById(l.itemId).type === "ANTIGEN" ? t("send.notAsked") : null;
+    const max = line.approvedVials ?? 0;
+    return sumOfItem(l.itemId) > max ? t("send.overApproved", { n: num(max) }) : null;
+  };
   const lineError = (l: SendLine) =>
     l.vials <= 0 ? null
     : !l.itemId ? t("val.pickItem")
     : !l.batchId ? t("val.pickLot")
     : lotExpired(l) ? t("val.lotExpired")
     : lotOver(l) ? t("val.overStock", { n: num(available(l)) })
-    : null;
+    : requestError(l);
   const anyOver = filledLines.some(lotOver);
   const samePlace = mode === "redist" && !!fromId && fromId === toId;
   const invalid =
@@ -600,18 +620,21 @@ function SendForm({ onDone }: { onDone?: () => void }) {
         p_lines: filledLines.map((l) => ({ batch_id: Number(l.batchId), vials: l.vials })),
         p_request: mode === "normal" && requestId ? Number(requestId) : null,
         p_from: mode === "redist" ? locDb(fromId) : null,
+        p_batch_ref: sendRef,
       }));
     } catch (e) {
-      setBusy(false);
-      return toast.error(thrownText(t, e));
+      error = { message: e instanceof Error ? e.message : String(e) };
     }
     setBusy(false);
-    if (error) return toast.error(errText(t, error));
+    if (error && maybeDone(error)) return toast.error(`${errText(t, error)} ${t("send.unsure")}`, { duration: 15000 });
+    // a clear answer: the next send is a new one
+    setSendRef(crypto.randomUUID());
+    if (error) return toast.error(errText(t, error), { duration: 10000 });
     toast.success(t("send.done", { place: locById(toId).name }));
     reset();
     setRequestId("");
     onDone?.();
-    await reload();
+    await reload(STOCK_PARTS);
   }
 
   return (
@@ -648,6 +671,7 @@ function SendForm({ onDone }: { onDone?: () => void }) {
         {mode === "normal" && (
           <Field
             label={needsRequest ? t("send.request") : t("send.requestOptional")}
+            hint={request ? t("send.approvedLines", { items: request.lines.map((l) => `${itemById(l.itemId).name} ${num(l.approvedVials ?? 0)}`).join(", ") }) : undefined}
             error={needsRequest && !requestId && filledLines.length > 0 ? t("send.requestRequired") : undefined}
           >
             <Select value={requestId || "none"} onValueChange={(v) => setRequestId(v === "none" ? "" : v)}>
@@ -689,7 +713,7 @@ function SendForm({ onDone }: { onDone?: () => void }) {
                     <SelectContent>
                       {lotOptions(l.itemId).map((o) => (
                         // an expired lot is wasted, never sent (the database refuses it too)
-                        <SelectItem key={o.batchId} value={o.batchId} disabled={daysUntil(o.expiry) < 0} className="font-mono text-xs">
+                        <SelectItem key={o.batchId} value={o.batchId} disabled={daysUntil(o.expiry) <= 0} className="font-mono text-xs">
                           {o.lot === NO_LOT ? t("lot.none") : `${o.lot} · ${date(o.expiry)}`}
                         </SelectItem>
                       ))}
@@ -785,7 +809,7 @@ function Receive({ onDone }: { onDone?: () => void }) {
     toast.success(t("rcv.done", { n: lines.length }));
     setLines([blankRcv()]);
     onDone?.();
-    await reload();
+    await reload(STOCK_PARTS);
   }
 
   return (

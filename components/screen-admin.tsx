@@ -711,6 +711,7 @@ function LotRow({ id, lot, expiry }: { id: string; lot: string; expiry: string }
   const { t } = useT();
   const { busy, run } = useRpc();
   const [editing, setEditing] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [l, setL] = useState(lot);
   const [e, setE] = useState(expiry);
   if (!editing) {
@@ -725,9 +726,19 @@ function LotRow({ id, lot, expiry }: { id: string; lot: string; expiry: string }
             <Button variant="ghost" size="icon-sm" aria-label={t("action.edit")} onClick={() => setEditing(true)}><Pencil /></Button>
           </>
         )}
-        <Button variant="ghost" size="icon-sm" aria-label={t("action.delete")} disabled={busy} onClick={() => run("rpc_batch_delete", { p_id: Number(id) }, t("admin.deleted", { name: lot }))}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("action.delete")} disabled={busy} onClick={() => setAsking(true)}>
           <Trash2 />
         </Button>
+        <ConfirmDelete
+          open={asking}
+          busy={busy}
+          title={t("admin.deleteTitle", { name: lot === NO_LOT ? t("lot.none") : lot })}
+          body={t("admin.deleteLotBody")}
+          onCancel={() => setAsking(false)}
+          onConfirm={async () => {
+            if (await run("rpc_batch_delete", { p_id: Number(id) }, t("admin.deleted", { name: lot }))) setAsking(false);
+          }}
+        />
       </li>
     );
   }
@@ -965,7 +976,8 @@ function UserDialog({ user, onClose }: { user?: User; onClose: () => void }) {
           p_id: user.id, p_full_name: name, p_phone: phone, p_role: role, p_location_id: locDb(placeId), p_is_active: active,
         });
         err = error;
-        if (!err && email !== user.email) err = await usersApi("PATCH", { id: user.id, email });
+        // always: a deactivated person is also banned from signing in, and a reactivated one let back in
+        if (!err) err = await usersApi("PATCH", { id: user.id, sync_access: true, ...(email !== user.email && { email }) });
       }
     } catch (e) {
       setBusy(false);
@@ -1159,7 +1171,10 @@ export function PeriodsScreen() {
   const missing = useMissingUsage(target);
   if (!admin) return <NoAccess />;
   const month = monthLabel(target);
+  // closing the month that is still running stops every entry for the rest of it
+  const running = target === current;
   const checks = [
+    ...(running ? [{ ok: false, text: t("close.running", { month }) }] : []),
     {
       ok: missing === 0,
       text: missing === null ? t("close.missingLoading", { month }) : t("close.missing", { n: missing, month }),
@@ -1216,6 +1231,7 @@ export function PeriodsScreen() {
             <DialogTitle>{t("close.confirmTitle", { month })}</DialogTitle>
             <DialogDescription>{t("close.confirmBody")}</DialogDescription>
           </DialogHeader>
+          {running && <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm" role="alert">{t("close.running", { month })}</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(false)}>{t("action.cancel")}</Button>
             <Button variant="destructive" disabled={busy}

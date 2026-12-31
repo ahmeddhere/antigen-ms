@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { Copy, Loader2, Search, Send } from "@/components/icons";
 import { toast } from "sonner";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { locCodeOf, locDb } from "@/lib/live";
-import { errText, thrownText } from "@/lib/errors";
+import { STOCK_PARTS, locCodeOf, locDb } from "@/lib/live";
+import { allRows } from "@/lib/paging";
+import { errText, maybeDone } from "@/lib/errors";
 import { readStored, writeStored } from "@/lib/store";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
@@ -22,8 +23,11 @@ import { EmptyState, PageHeader, toCount } from "./common";
 import { FormFooter, packsOf } from "./screen-transfers";
 
 type Row = Record<string, number>;
-/** all: the vials every ticked place gets; cells: a place's own number where it differs; off: places left out */
-type Sheet = { all: Row; cells: Record<string, Row>; off: string[] };
+/**
+ * all: the vials every ticked place gets; cells: a place's own number where it differs; off: places left out;
+ * unsure: places whose last send got no answer, with its reference, so sending again counts once
+ */
+type Sheet = { all: Row; cells: Record<string, Row>; off: string[]; unsure?: Record<string, string> };
 
 const KEY = "epi.dist.sheet";
 const OLD_PLANS = "epi.dist.plans";
@@ -66,18 +70,23 @@ function useSentByMonth() {
   useEffect(() => {
     let live = true;
     const from = new Date(Date.parse(TODAY) - 190 * 86_400_000).toISOString().slice(0, 10);
-    supabaseBrowser()
-      .from("stock_transactions")
-      .select("to_location_id, tran_date, lines:stock_transaction_lines(batch_id, vials)")
-      .eq("type", "TRANSFER")
-      .eq("from_location_id", locDb(regionId()))
-      .neq("status", "CANCELLED")
-      .gte("tran_date", from)
-      .order("tran_date", { ascending: false })
-      .then(({ data }) => {
-        if (!live || !data) return;
+    const region = locDb(regionId());
+    allRows<{ to_location_id: number; tran_date: string; lines: { batch_id: number; vials: number }[] }>((a, b) =>
+      supabaseBrowser()
+        .from("stock_transactions")
+        .select("to_location_id, tran_date, lines:stock_transaction_lines(batch_id, vials)")
+        .eq("type", "TRANSFER")
+        .eq("from_location_id", region)
+        .neq("status", "CANCELLED")
+        .gte("tran_date", from)
+        .order("tran_date", { ascending: false })
+        .order("id", { ascending: false })
+        .range(a, b),
+    )
+      .then((data) => {
+        if (!live) return;
         const months = new Map<string, Past["rows"]>();
-        for (const tr of data as { to_location_id: number; tran_date: string; lines: { batch_id: number; vials: number }[] }[]) {
+        for (const tr of data) {
           const place = locCodeOf(tr.to_location_id);
           if (!place) continue;
           const month = tr.tran_date.slice(0, 7);
@@ -89,7 +98,8 @@ function useSentByMonth() {
           }
         }
         setPast([...months].map(([month, rows]) => ({ month, rows })));
-      });
+      })
+      .catch((e) => console.error("past months load failed:", e));
     return () => {
       live = false;
     };
@@ -249,24 +259,31 @@ function DistributionSheet() {
     const batchRef = crypto.randomUUID();
     const failed: string[] = [];
     const sent: string[] = [];
+    const unsure: Record<string, string> = {};
     for (const p of sending) {
       const before = new Map(left);
       const lines = all.flatMap((it) => take(it.id, value(p.id, it.id)));
+      const ref = sheet.unsure?.[p.id] ?? batchRef;
+      let error: Parameters<typeof errText>[1];
       try {
-        const { error } = await supabaseBrowser().rpc("rpc_dispatch", { p_to: locDb(p.id), p_lines: lines, p_batch_ref: batchRef });
-        if (error) failed.push(`${p.name}: ${errText(t, error)}`);
-        else sent.push(p.id);
+        ({ error } = await supabaseBrowser().rpc("rpc_dispatch", { p_to: locDb(p.id), p_lines: lines, p_batch_ref: ref }));
       } catch (e) {
-        failed.push(`${p.name}: ${thrownText(t, e)}`);
+        error = { message: e instanceof Error ? e.message : String(e) };
+      }
+      if (!error) sent.push(p.id);
+      else {
+        failed.push(`${p.name}: ${errText(t, error)}`);
+        if (maybeDone(error)) unsure[p.id] = ref;
       }
       if (!sent.includes(p.id)) before.forEach((v, k) => left.set(k, v));
     }
     if (sent.length) toast.success(t("dist.done", { n: sent.length }));
+    if (Object.keys(unsure).length) failed.push(t("send.unsure"));
     if (failed.length) toast.error(failed.join("\n"), { duration: 15000 });
     // all went out: a clean sheet. Else the places that got theirs are unticked, so Send again reaches only the rest
     if (!failed.length) setSheet(blank());
-    else if (sent.length) setSheet({ ...sheet, off: [...new Set([...sheet.off, ...sent])] });
-    await reload();
+    else setSheet({ ...sheet, off: [...new Set([...sheet.off, ...sent])], unsure });
+    await reload(STOCK_PARTS);
     setBusy(false);
   }
 

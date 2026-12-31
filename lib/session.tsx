@@ -1,8 +1,9 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "./supabase/client";
-import { loadLive } from "./live";
-import { descendantsOf, locations, type Location, type Role, type User } from "./model";
+import { ALL_PARTS, TABLE_PART, forgetLive, loadLive, type Part } from "./live";
+import { loadQueue } from "./load-queue";
+import { dayChanged, descendantsOf, locations, type Location, type Role, type User } from "./model";
 
 export type SignInError = "INVALID_CREDENTIALS" | "INACTIVE" | "NO_PROFILE" | "NETWORK" | "TOO_MANY";
 
@@ -27,8 +28,8 @@ type Session = {
   can: (perm: string) => boolean;
   /** bumps after every data load; the shell remounts screens on change */
   version: number;
-  /** reload data from Supabase after a write */
-  reload: () => Promise<void>;
+  /** reload data from Supabase after a write: only the given parts, or everything */
+  reload: (parts?: readonly Part[]) => Promise<void>;
   loadError: string | null;
 };
 
@@ -57,12 +58,11 @@ function toUser(p: Profile): User {
 
 const Ctx = createContext<Session | null>(null);
 
-/** tables whose changes reload the data (all are in the supabase_realtime publication, migration 20261209000014) */
-const LIVE_TABLES = [
-  "locations", "profiles", "items", "item_accessory_rules", "batches",
-  "stock_requests", "stock_transactions", "stock_transaction_lines", "transfer_discrepancies",
-  "stock_ledger", "stock_balance", "periods", "audit_log",
-] as const;
+/** whose data is loaded; the collections in lib/model.ts are shared by the whole app, so this is too */
+let person: { who: string; locationId: number; loaded?: Promise<void> } | null = null;
+const load = loadQueue<Part>(async (parts) => {
+  if (person) await loadLive(supabaseBrowser(), person, parts);
+});
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -70,9 +70,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [version, setVersion] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const loadData = useCallback(async (p: Profile) => {
+  const loadData = useCallback(async (parts: Iterable<Part>) => {
     try {
-      await loadLive(supabaseBrowser(), { locationId: p.location_id });
+      await load(parts);
       setLoadError(null);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e));
@@ -83,6 +83,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const loadProfile = useCallback(
     async (uid: string | undefined) => {
       if (!uid) {
+        person = null;
+        forgetLive();
         setProfile(null);
         return null;
       }
@@ -98,60 +100,66 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // the proxy would send /login back to / and the app would send / back to /login, forever.
         // Local sign-out clears the cookie without a network call, so both sides agree on "signed out".
         await sb.auth.signOut({ scope: "local" });
+        person = null;
+        forgetLive();
         setProfile(null);
         return null;
       }
-      await loadData(data);
-      setProfile(data);
+      const who = `${data.id}|${data.role}|${data.location_id}`;
+      // Supabase repeats SIGNED_IN on opening and on every return to the tab. The profile is checked above each time,
+      // but the data is loaded once: a repeat only waits for it.
+      if (person?.who !== who) {
+        person = { who, locationId: data.location_id };
+        person.loaded = loadData(ALL_PARTS);
+      }
+      await person.loaded;
+      setProfile((cur) => (JSON.stringify(cur) === JSON.stringify(data) ? cur : data));
       return data;
     },
     [loadData],
   );
 
-  const reload = useCallback(async () => {
-    if (profile) await loadData(profile);
-  }, [profile, loadData]);
+  const reload = useCallback(
+    async (parts: readonly Part[] = ALL_PARTS) => {
+      if (profile) await loadData(parts);
+    },
+    [profile, loadData],
+  );
 
-  // Real time: any change to data this user can see reloads it. Changes that arrive together become one
-  // reload, and a reload never overlaps another. Also catches up when the tab comes back or the network returns.
+  // Real time: a change to data this user can see reloads the part it belongs to. Changes that arrive together
+  // become one reload. Catches up on everything when the tab comes back or the network returns.
   useEffect(() => {
     if (!profile) return;
     const sb = supabaseBrowser();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let running = false;
-    let again = false;
-    const run = async () => {
-      if (running) {
-        again = true;
-        return;
-      }
-      running = true;
-      try {
-        await loadData(profile);
-      } finally {
-        running = false;
-        if (again) {
-          again = false;
-          void run();
-        }
-      }
-    };
-    const soon = () => {
+    const changed = new Set<Part>();
+    const soon = (parts: Iterable<Part>) => {
+      for (const p of parts) changed.add(p);
       clearTimeout(timer);
-      timer = setTimeout(() => void run(), 500);
+      timer = setTimeout(() => {
+        const now = [...changed];
+        changed.clear();
+        void loadData(now);
+      }, 500);
     };
+    const catchUp = () => soon(ALL_PARTS);
     const channel = sb.channel(`live-${profile.id}`);
-    for (const table of LIVE_TABLES) channel.on("postgres_changes", { event: "*", schema: "public", table }, soon);
+    for (const [table, part] of Object.entries(TABLE_PART)) channel.on("postgres_changes", { event: "*", schema: "public", table }, () => soon([part]));
     channel.subscribe();
     const onVisible = () => {
-      if (document.visibilityState === "visible") soon();
+      if (document.visibilityState === "visible") catchUp();
     };
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("online", soon);
+    window.addEventListener("online", catchUp);
+    // a screen left open past midnight moves to the new day
+    const clock = setInterval(() => {
+      if (dayChanged()) catchUp();
+    }, 60_000);
     return () => {
+      clearInterval(clock);
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("online", soon);
+      window.removeEventListener("online", catchUp);
       void sb.removeChannel(channel);
     };
   }, [profile, loadData]);

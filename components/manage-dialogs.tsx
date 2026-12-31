@@ -12,7 +12,7 @@ import { errText, thrownText } from "@/lib/errors";
 import { useSession } from "@/lib/session";
 import { useT } from "@/lib/i18n";
 import {
-  batchById, batches, itemById, items, locById, locations, needsLot, NO_EXPIRY, NO_LOT, requests,
+  batchById, batches, childrenOf, daysUntil, itemById, items, locById, needsLot, NO_EXPIRY, NO_LOT, requests,
   type Receipt, type StockRequest, type Transfer,
 } from "@/lib/model";
 import { dateTime, num } from "@/lib/format";
@@ -59,7 +59,7 @@ function EditShell({ title, description, busy, valid, onClose, onSave, children 
 }) {
   const { t } = useT();
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -67,7 +67,7 @@ function EditShell({ title, description, busy, valid, onClose, onSave, children 
         </DialogHeader>
         <div className="grid gap-4">{children}</div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("action.cancel")}</Button>
+          <Button variant="outline" disabled={busy} onClick={onClose}>{t("action.cancel")}</Button>
           <Button disabled={!valid || busy} onClick={onSave}>
             {busy && <Loader2 className="animate-spin" />}
             {t("action.save")}
@@ -113,7 +113,7 @@ export function DeleteDialog({ refText, kind, id, onClose }: { refText: string; 
     if (ok) onClose();
   }
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("mg.deleteTitle", { ref: refText })}</DialogTitle>
@@ -126,7 +126,7 @@ export function DeleteDialog({ refText, kind, id, onClose }: { refText: string; 
           </div>
         )}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t("action.cancel")}</Button>
+          <Button variant="outline" disabled={busy} onClick={onClose}>{t("action.cancel")}</Button>
           <Button variant="destructive" disabled={busy} onClick={remove}>
             {busy && <Loader2 className="animate-spin" />}
             <Trash2 /> {t("action.delete")}
@@ -146,7 +146,11 @@ export function EditTransferDialog({ tr, onClose }: { tr: Transfer; onClose: () 
   const [to, setTo] = useState(tr.toId);
   const [lines, setLines] = useState<TrLine[]>(tr.lines.map((l) => ({ itemId: l.itemId, batchId: l.batchId, vials: l.vials })));
   const upd = (i: number, patch: Partial<TrLine>) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const targets = locations.filter((l) => (l.active || l.id === tr.toId) && l.id !== tr.fromId);
+  // as when sending: the places directly under the sender, or for a redistribution the ones beside it
+  const parent = tr.kind === "TRANSFER" ? tr.fromId : (locById(tr.fromId).parentId ?? "");
+  const targets = childrenOf(parent).filter((l) => l.active && l.id !== tr.fromId && l.id !== tr.toId);
+  const places = [locById(tr.toId), ...targets];
+  const had = new Set(tr.lines.map((l) => l.batchId));
   const filled = lines.filter((l) => l.vials > 0);
   const dupLot = filled.some((l, i) => filled.findIndex((o) => o.batchId === l.batchId) !== i);
   const valid = !!to && filled.length > 0 && filled.every((l) => !!l.batchId) && !dupLot;
@@ -175,13 +179,13 @@ export function EditTransferDialog({ tr, onClose }: { tr: Transfer; onClose: () 
           <Label>{t("mg.to")}</Label>
           <Select value={to} onValueChange={setTo}>
             <SelectTrigger className="w-full min-w-0" aria-label={t("mg.to")}><SelectValue /></SelectTrigger>
-            <SelectContent>{targets.map((l) => <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>)}</SelectContent>
+            <SelectContent>{places.map((l) => <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>)}</SelectContent>
           </Select>
         </div>
       </div>
       <ul className="grid gap-2">
         {lines.map((l, i) => {
-          const lots = batches.filter((b) => b.itemId === l.itemId).sort((a, b) => a.expiry.localeCompare(b.expiry));
+          const lots = batches.filter((b) => b.itemId === l.itemId && (had.has(b.id) || daysUntil(b.expiry) > 0)).sort((a, b) => a.expiry.localeCompare(b.expiry));
           return (
             <li key={i} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_96px_36px] items-center gap-2">
               <Select value={l.itemId} onValueChange={(v) => upd(i, { itemId: v, batchId: "" })}>
@@ -204,7 +208,7 @@ export function EditTransferDialog({ tr, onClose }: { tr: Transfer; onClose: () 
           {num(filled.reduce((s, l) => s + l.vials, 0))} {t("col.vials").toLowerCase()} · {num(filled.reduce((s, l) => s + l.vials * itemById(l.itemId).packSize, 0))} {t("col.doses").toLowerCase()}
         </span>
       </div>
-      {dupLot && <p className="text-sm text-destructive">{t("val.dupLot")}</p>}
+      {dupLot && <p className="text-sm text-destructive">{t("val.dupLine")}</p>}
     </EditShell>
   );
 }
@@ -226,9 +230,12 @@ export function EditReceiptDialog({ r, onClose }: { r: Receipt; onClose: () => v
     }),
   );
   const upd = (i: number, patch: Partial<RcLine>) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  // expired stock is not taken in; a lot already on this receipt may stay
+  const had = new Set(r.lines.map((l) => { const b = batchById(l.batchId); return `${b.itemId}|${b.lot}`; }));
+  const expired = (l: RcLine) => !noLot(l) && !!l.itemId && !!l.expiry && daysUntil(l.expiry) <= 0 && !had.has(`${l.itemId}|${l.lot.trim()}`);
   const lineBad = (l: RcLine) => {
     if (noLot(l)) return l.vials <= 0;
-    if (!l.itemId || !l.lot.trim() || !l.expiry || l.vials <= 0) return true;
+    if (!l.itemId || !l.lot.trim() || !l.expiry || l.vials <= 0 || expired(l)) return true;
     const known = batches.find((b) => b.itemId === l.itemId && b.lot === l.lot.trim());
     return !!known && known.expiry !== l.expiry;
   };
@@ -269,7 +276,7 @@ export function EditReceiptDialog({ r, onClose }: { r: Receipt; onClose: () => v
       </ul>
       <div className="flex items-center justify-between gap-2">
         <Button variant="outline" size="sm" onClick={() => setLines((ls) => [...ls, { itemId: "", lot: "", expiry: "", vials: 0 }])}><Plus /> {t("action.addLine")}</Button>
-        {lines.some(lineBad) && <span className="text-sm text-destructive">{t("val.fixLines")}</span>}
+        {lines.some(lineBad) && <span className="text-sm text-destructive">{lines.some(expired) ? t("val.expiryPast") : t("val.fixLines")}</span>}
       </div>
     </EditShell>
   );
@@ -313,7 +320,7 @@ export function EditRequestDialog({ req, onClose }: { req: StockRequest; onClose
       </ul>
       <div className="flex items-center justify-between gap-2">
         <Button variant="outline" size="sm" onClick={() => setLines((ls) => [...ls, { itemId: "", vials: 0 }])}><Plus /> {t("action.addLine")}</Button>
-        {dup && <span className="text-sm text-destructive">{t("val.dupLot")}</span>}
+        {dup && <span className="text-sm text-destructive">{t("val.dupItem")}</span>}
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="mg-note">{t("rq.note")}</Label>
